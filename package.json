@@ -1,0 +1,14 @@
+{
+  "name": "shomer",
+  "version": "1.0.0",
+  "description": "Daily time limits for websites, site blocking and an adult filter for Mac and Windows, with a phone companion. No subscription, no extension.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "dev": "node scripts/dev.js",
+    "demo": "node scripts/build-pages.js && node scripts/serve-static.js _site"
+  }
+}
