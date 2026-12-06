@@ -2,18 +2,18 @@
 // your computer by sending signed requests, over the same Wi-Fi or through your private GitHub repository.
 // Loosening a rule needs the same password as on the computer, and the computer enforces the same waits.
 
-import { $, $$, esc, hm, clock, timeOf, when, untilText, daysText, DAYS, lens, toggle, ico, fav, name, setIconSource, barColor } from '../shared/ui.js';
+import { $, $$, esc, hm, clock, timeOf, when, untilText, daysText, DAYS, lens, toggle, ico, fav, name, setIconSource, barColor, brandColor, learnBrand } from '../shared/ui.js';
 import { mark, lockMoment } from '../shared/logo.js';
 import { seal, signRead } from '../core/remote.js';
 import { relayKey, sealJSON, openJSON, GitHub } from '../core/relay.js';
 import { validate, classify } from '../core/commands.js';
 import { normalizeDomain } from '../core/domains.js';
-import { unb64url } from '../core/crypto.js';
+import { unb64url, b64url } from '../core/crypto.js';
 
 const PAIR_KEY = 'shomer.pair', NAME_KEY = 'shomer.phoneName';
 const TABS = [['today', 'Today', 'today'], ['focus', 'Focus', 'focus'], ['limits', 'Limits', 'limits'], ['insights', 'Insights', 'insights'], ['settings', 'Settings', 'settings']];
 const LEVEL = { off: 'Off', firm: 'Firm', locked: 'Locked' };
-const S = { tab: 'today', fm: 25, sent: [] };
+const S = { tab: 'today', fm: 25, sent: [], open: null, day: 6 };
 let link = null, D = null, prev = null, err = null;
 const pv = $('#pv');
 const phoneName = () => localStorage.getItem(NAME_KEY) || (/iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone');
@@ -149,6 +149,17 @@ const pendBar = () => D.pending.map(p => `<div class="pend"><div style="flex:1">
 const ring = (pct, sz, w, inner = '') => { const r = sz / 2 - w / 2 - 2, C = 2 * Math.PI * r; return `<svg width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}" style="flex:none"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" fill="none" stroke="var(--track)" stroke-width="${w}"/><circle class="pring" cx="${sz / 2}" cy="${sz / 2}" r="${r}" fill="none" stroke="var(--ac)" stroke-width="${w}" stroke-linecap="${pct > 0.01 ? 'round' : 'butt'}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.max(0, Math.min(1, pct)))}" data-c="${C}" transform="rotate(-90 ${sz / 2} ${sz / 2})" style="transition:stroke-dashoffset .6s var(--ease)"/>${inner}</svg>`; };
 const left = l => l.status === 'focus' ? 'Focus' : l.status === 'quiet' ? 'Quiet hours' : !l.applies ? 'Not today' : l.status === 'off' ? 'Blocked' : hm(l.leftSec / 60) + ' left';
 
+// a limit on Today: tap it for its sites, the last 7 days and quick changes
+function limRow(l) {
+  const open = S.open === l.id, wk = (D.history[l.id] || []).slice(-7), mx = Math.max(l.minutes, ...wk, 1);
+  return `<div class="card glass lcard${open ? ' open' : ''}" data-lim="${esc(l.id)}" role="button" tabindex="0" aria-expanded="${open}"><div class="lrow2">${favs(l.sites)}<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(l.name)}</b><span class="k">${left(l)}</span></div><div class="bar" style="margin-top:6px"><i style="width:${l.allowedSec ? Math.min(100, Math.round(l.usedSec / l.allowedSec * 100)) : 0}%;background:${barColor(l.status)}"></i></div></div></div>
+   ${open ? `<div class="ldet"><div class="k">${hm(Math.min(l.usedSec, l.allowedSec) / 60)} of ${hm(l.allowedSec / 60)} today${l.bonus ? ` · ${l.bonus > 0 ? '+' : ''}${hm(l.bonus)} today only` : ''} · resets ${timeOf(D.state.nextReset)}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${l.sites.map(d => `<span class="chip mute">${fav(d)}${esc(name(d))}</span>`).join('')}</div>
+    <div class="k" style="margin-top:12px">Last 7 days</div><div class="mini7">${wk.map((m, i) => `<div><i class="${i === 6 ? 't' : m > l.minutes ? 'o' : ''}" style="height:${Math.max(3, m / mx * 54)}px"></i><span>${hm(m)}</span><em>${DAYS[new Date(D.now - (6 - i) * 864e5).getDay()][0]}</em></div>`).join('')}</div>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn sec" style="flex:1" data-pd="${esc(l.id)}" data-d="-15" ${l.minutes <= 15 ? 'disabled' : ''}>15 min less a day</button><button class="btn sec" style="flex:1" data-more="${esc(l.id)}">+15 min today</button></div></div>` : ''}</div>`;
+}
+const favs = ds => fav(ds[0]) + (ds.length > 1 ? `<span class="cnt">+${ds.length - 1}</span>` : '');
+
 const P = {};
 P.today = () => {
   const ls = lims().filter(l => l.applies), T = ls.reduce((a, l) => a + l.allowedSec, 0) / 60, U = ls.reduce((a, l) => a + Math.min(l.usedSec, l.allowedSec), 0) / 60;
@@ -156,7 +167,7 @@ P.today = () => {
   return `${top()}<h1>Today</h1>${sentBar()}${pendBar()}
    ${f ? `<div class="focusbar" data-go="focus">${ico('focus', 20)}<div style="flex:1"><b>Focus</b><div class="k">Until ${timeOf(f.end)}</div></div><b class="fleft">${clock(f.end - Date.now())}</b></div>` : ''}
    ${lims().length ? `<div class="card glass" style="display:flex;gap:16px;align-items:center;margin-bottom:12px">${ring(T ? U / T : 0, 100, 12)}<div><div class="k">Used on ${esc(cfg().deviceName)}</div><div class="big">${hm(U)}</div><div class="k">of ${hm(T)} · resets ${timeOf(D.state.nextReset)}</div></div></div>
-   ${lims().map(l => `<div class="card glass lrow">${fav(l.sites[0])}<div style="flex:1"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(l.name)}</b><span class="k">${left(l)}</span></div><div class="bar" style="margin-top:6px"><i style="width:${l.allowedSec ? Math.min(100, Math.round(l.usedSec / l.allowedSec * 100)) : 0}%;background:${barColor(l.status)}"></i></div></div></div>`).join('')}`
+   ${lims().map(limRow).join('')}`
    : `<div class="card glass" style="text-align:center;padding:30px 16px"><b>No limits yet</b><div class="k" style="margin-top:4px">Add one in Limits.</div></div>`}
    ${f || !can('focus') ? '' : '<button class="btn pri wide" style="margin-top:6px" data-go="focus">Start Focus</button>'}${sync()}`;
 };
@@ -179,13 +190,20 @@ P.limits = () => `${top()}<h1>Limits</h1>${sentBar()}${pendBar()}
   <div style="display:flex;gap:8px"><button class="btn sec wide" id="padd">+ Limit</button><button class="btn sec wide" id="pblock">Block a site</button></div>
   <p class="k" style="margin:10px 4px 0">${M()?.phoneNote ? esc(M().phoneNote) : `Less time applies now. More time ${level() === 'off' ? 'applies now too' : level() === 'firm' ? 'needs your password and waits 15 minutes' : 'needs your guardian and waits 24 hours'}.`}</p>${sync()}`;
 P.insights = () => {
-  const L = cfg().limits, H = D.history, T = L.reduce((a, l) => a + l.minutes, 0);
-  const day = i => L.reduce((a, l) => a + ((H[l.id] || [])[i] || 0), 0);
-  const tot = [...Array(7)].map((_, i) => day(i)), avg = tot.reduce((a, b) => a + b, 0) / 7, mx = Math.max(T, ...tot, 1);
-  const under = [...Array(7)].filter((_, i) => L.every(l => ((H[l.id] || [])[i] || 0) <= l.minutes)).length;
+  const L = cfg().limits, SH = D.siteHistory;
+  const SR = SH ? [...new Set(L.flatMap(l => l.sites))].map(x => ({ id: x, name: name(x), site: x, color: brandColor(x), h: (SH[x] || []).slice(-7) }))
+    : L.map(l => ({ id: l.id, name: l.name, site: l.sites[0], color: brandColor(l.sites[0]), h: (D.history[l.id] || []).slice(-7) }));
+  SR.forEach(x => learnBrand(x.site, render));
+  const T = L.reduce((a, l) => a + l.minutes, 0), H = D.history;
+  const tot = [...Array(7)].map((_, i) => SR.reduce((a, x) => a + (x.h[i] || 0), 0)), avg = tot.reduce((a, b) => a + b, 0) / 7, mx = Math.max(T, ...tot, 1);
+  const under = [...Array(7)].filter((_, i) => L.every(l => ((H[l.id] || []).slice(-7)[i] || 0) <= l.minutes)).length;
+  const sel = S.day, dayName = new Date(D.now - (6 - sel) * 864e5).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
   return `${top()}<h1>Insights</h1><div class="grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px"><div class="card glass"><div class="k">Daily average</div><div class="big" style="font-size:22px">${hm(avg)}</div></div><div class="card glass"><div class="k">Within limits</div><div class="big" style="font-size:22px">${under} of 7 days</div></div></div>
-   <div class="card glass" style="margin-bottom:12px"><b>Last 7 days</b><div class="wk">${tot.map((v, i) => `<div><i class="${i === 6 ? 't' : ''}" style="height:${v / mx * 120}px"></i><span class="k" style="font-size:11px">${DAYS[new Date(D.now - (6 - i) * 864e5).getDay()][0]}</span></div>`).join('')}</div></div>
-   <div class="rows glass">${L.map(l => ({ l, a: (H[l.id] || []).reduce((x, y) => x + y, 0) / 7 })).sort((a, b) => b.a - a.a).map(({ l, a }) => `<div class="row">${fav(l.sites[0])}<div class="t"><b>${esc(l.name)}</b></div><span class="k">${hm(a)} a day</span></div>`).join('')}</div>${sync()}`;
+   <div class="card glass" style="margin-bottom:12px"><b>Last 7 days</b><span class="k" style="float:right">Tap a day</span>
+    <div class="wk stack">${tot.map((v, i) => `<button type="button" data-day="${i}" aria-pressed="${i === sel}" aria-label="${DAYS[new Date(D.now - (6 - i) * 864e5).getDay()]}: ${hm(v)}"><span class="col" style="height:${v / mx * 120}px">${SR.map(x => x.h[i] ? `<i style="flex:${x.h[i]};background:${x.color}"></i>` : '').join('')}</span><span class="k" style="font-size:11px">${DAYS[new Date(D.now - (6 - i) * 864e5).getDay()][0]}</span></button>`).join('')}</div>
+    <div class="daydet"><div style="display:flex;justify-content:space-between"><b>${esc(dayName)}</b><b>${hm(tot[sel])}</b></div>${SR.filter(x => x.h[sel]).map(x => `<div class="drow"><i style="background:${x.color}"></i>${fav(x.site)}<span style="flex:1">${esc(x.name)}</span><span>${hm(x.h[sel])}</span></div>`).join('') || '<div class="k" style="margin-top:6px">Nothing that day.</div>'}</div></div>
+   <div class="k" style="margin:0 4px 6px">Where the time goes</div>
+   <div class="rows glass">${SR.map(x => ({ x, a: x.h.reduce((p, q) => p + q, 0) / 7 })).sort((a, b) => b.a - a.a).map(({ x, a }, _, all) => `<div class="row">${fav(x.site)}<div class="t"><b>${esc(x.name)}</b><div class="bar" style="margin-top:6px"><i style="width:${all[0].a ? Math.round(a / all[0].a * 100) : 0}%;background:${x.color}"></i></div></div><span class="k">${hm(a)} a day</span></div>`).join('')}</div>${sync()}`;
 };
 P.settings = () => `${top()}<h1>Settings</h1>
   <div class="card glass" style="display:flex;align-items:center;gap:14px;margin-bottom:12px">${mark(40, { cls: 'ac', animated: true, open: level() === 'off' })}<div><b>${M() ? esc(M().title) : `${LEVEL[level()]} commitment`}</b><div class="k">${M() ? esc(M().detail) : `${level() === 'off' ? 'Changes apply right away' : level() === 'firm' ? 'Loosening needs your password, then waits 15 minutes' : "Loosening needs your guardian's password, then waits 24 hours"}. Set on the computer.`}</div></div></div>
@@ -204,6 +222,9 @@ function render() {
   $$('[data-go]', pv).forEach(b => b.onclick = () => go(b.dataset.go));
   $$('[data-pm]', pv).forEach(b => b.onclick = () => { S.fm = +b.dataset.pm; render(); });
   $$('[data-cancel]', pv).forEach(b => b.onclick = () => act({ type: 'pending.cancel', id: b.dataset.cancel }, 'Cancelled'));
+  $$('[data-lim]', pv).forEach(c => c.onclick = e => { if (e.target.closest('button')) return; S.open = S.open === c.dataset.lim ? null : c.dataset.lim; vibrate(5); render(); });
+  $$('[data-day]', pv).forEach(b => b.onclick = () => { S.day = +b.dataset.day; vibrate(5); render(); });
+  $$('[data-more]', pv).forEach(b => b.onclick = () => act({ type: 'limit.extend', id: b.dataset.more, minutes: 15 }, '15 more minutes today'));
   $$('[data-pd]', pv).forEach(b => b.onclick = () => { const l = cfg().limits.find(x => x.id === b.dataset.pd); act({ type: 'limit.update', id: l.id, minutes: Math.max(15, l.minutes + +b.dataset.d) }, `${l.name}: ${hm(Math.max(15, l.minutes + +b.dataset.d))} a day`); });
   const on = (id, f) => { const el = $('#' + id, pv); if (el) el.onclick = f; };
   on('pstart', () => act({ type: 'focus.start', minutes: S.fm }, 'Focus started'));
@@ -277,9 +298,10 @@ function hello(msg) {
     try {
       const p = JSON.parse(new TextDecoder().decode(unb64url(m[1])));
       if (!p.k) throw new Error();
-      localStorage.setItem(PAIR_KEY, JSON.stringify(p)); fresh = true;
+      const before = localStorage.getItem(PAIR_KEY);
+      fresh = !before || JSON.parse(before).k !== p.k;
+      localStorage.setItem(PAIR_KEY, JSON.stringify(p));
     } catch { return hello('That pairing code did not work. Show a new one on the computer.'); }
-    history.replaceState(null, '', location.pathname + location.search);
   }
   if (new URLSearchParams(location.search).has('demo')) {
     const { demoApi } = await import('../shared/demo.js');
@@ -288,6 +310,8 @@ function hello(msg) {
     const saved = localStorage.getItem(PAIR_KEY);
     if (!saved) return hello();
     link = new Link(JSON.parse(saved));
+    // the address keeps the pairing, so a copy added to the home screen (which has its own storage) opens already paired
+    history.replaceState(null, '', location.pathname + location.search + '#p=' + b64url(new TextEncoder().encode(saved)));
   }
   if (fresh) {
     pv.classList.add('solo'); pv.innerHTML = '';

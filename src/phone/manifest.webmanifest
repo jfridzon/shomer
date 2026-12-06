@@ -2,14 +2,26 @@
   "name": "Shomer",
   "short_name": "Shomer",
   "description": "Time limits and blocking for your computer, from your phone.",
-  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#0e1118",
   "theme_color": "#1F5BFF",
   "icons": [
-    { "src": "../shared/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "../shared/brand/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "../shared/brand/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "../shared/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "../shared/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "../shared/brand/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

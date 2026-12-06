@@ -4,7 +4,7 @@
 import { normalizeConfig, publicConfig, defaultConfig, newId } from './model.js';
 import { validate, classify, gate, describe, apply } from './commands.js';
 import { computeState, blockFor, limitsFor, blockedList } from './rules.js';
-import { emptyUsage, addUsage, prune, history, heat, topSites } from './usage.js';
+import { emptyUsage, addUsage, prune, history, siteHistory, heat, topSites } from './usage.js';
 import { newSecret, checkPassword } from './crypto.js';
 import { checkProof } from './remote.js';
 import { hostOf, matches } from './domains.js';
@@ -217,6 +217,7 @@ export class Engine {
       state: { day: st.day, nextReset: st.nextReset, focus: st.focus, quiet: st.quiet, limits: st.limits, blocked: [...st.blocked].map(([domain, w]) => ({ domain, ...w })) },
       days: lastDays(now, 28, reset),
       history: Object.fromEntries(c.limits.map(l => [l.id, history(this.usage, l.id, now, reset, 28)])),
+      siteHistory: siteHistory(this.usage, c.limits.flatMap(l => l.sites), now, reset, 28),
       heat: heat(this.usage, now, reset), top: topSites(this.usage, now, reset, 7),
       events: this.events.slice(0, events), pending: c.pending.map(({ secrets, cmd, ...p }) => ({ ...p, type: cmd.type })),
       live, agent: { connected: !!s && now - s.at < 30000 },

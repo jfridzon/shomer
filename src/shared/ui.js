@@ -120,4 +120,42 @@ export function fav(d, cls = 'fav') {
 }
 /** One color rule for limit bars everywhere: blue while there is time, orange when low, grey when closed. */
 export const barColor = status => status === 'ok' || status === 'free' ? 'var(--ac)' : status === 'low' ? 'var(--warn)' : 'var(--ink3)';
+// ---------- a site's own color, for charts: known brands by hand, others read from the site's icon once
+const BRAND = {
+  'youtube.com': '#FF2D2D', 'tiktok.com': '#25F4EE', 'instagram.com': '#E1306C', 'reddit.com': '#FF4500', 'x.com': '#A3ADB8',
+  'twitter.com': '#1D9BF0', 'facebook.com': '#1877F2', 'netflix.com': '#E50914', 'hulu.com': '#1CE783', 'twitch.tv': '#9146FF',
+  'pinterest.com': '#E60023', 'amazon.com': '#FF9900', 'linkedin.com': '#0A66C2', 'discord.com': '#5865F2', 'spotify.com': '#1DB954',
+  'espn.com': '#E4002B', 'disneyplus.com': '#3D6BFF', 'roblox.com': '#E2231A', 'chess.com': '#81B64C', 'snapchat.com': '#FFFC00',
+  'whatsapp.com': '#25D366', 'primevideo.com': '#1A98FF', 'max.com': '#2F5BFF', 'ebay.com': '#E53238', 'cnn.com': '#CC0000',
+};
+const FALLBACK = ['#3B6CF6', '#8B5CF6', '#14B8A6', '#F59E0B', '#EC6B4D', '#22A06B', '#64748B', '#0EA5E9'];
+const learned = (() => { try { return JSON.parse(localStorage.getItem('shomer.brand') || '{}'); } catch { return {}; } })();
+const hashOf = d => [...d].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+/** The color a chart uses for a site. Unknown sites get a steady fallback until their icon has been read. */
+export function brandColor(d) { return BRAND[d] || learned[d] || FALLBACK[hashOf(d) % FALLBACK.length]; }
+/** Read the most common vivid color of a site's icon (only possible for icons served from this page's own origin). */
+export function learnBrand(d, done) {
+  if (BRAND[d] || learned[d]) return;
+  const u = iconURL(d); if (!u || /^https?:\/\//.test(u) && new URL(u, location.href).origin !== location.origin) return;
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 24;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, 24, 24);
+      const px = x.getImageData(0, 0, 24, 24).data, bins = new Map();
+      for (let i = 0; i < px.length; i += 4) {
+        const [r, g, b, a] = [px[i], px[i + 1], px[i + 2], px[i + 3]];
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        if (a < 160 || mx - mn < 60 || mx < 70) continue;   // skip clear, grey, white and near-black
+        const k = `${r >> 5},${g >> 5},${b >> 5}`, e = bins.get(k) || { n: 0, r: 0, g: 0, b: 0 };
+        e.n++; e.r += r; e.g += g; e.b += b; bins.set(k, e);
+      }
+      const top = [...bins.values()].sort((a, b) => b.n - a.n)[0];
+      if (!top) return;
+      const hex = '#' + [top.r, top.g, top.b].map(v => Math.round(v / top.n).toString(16).padStart(2, '0')).join('');
+      learned[d] = hex; localStorage.setItem('shomer.brand', JSON.stringify(learned)); done?.();
+    } catch {}
+  };
+  img.src = u;
+}
 export const favs = ds => fav(ds[0]) + (ds.length > 1 ? `<span class="cnt">+${ds.length - 1}</span>` : '');

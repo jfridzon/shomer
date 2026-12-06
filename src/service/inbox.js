@@ -20,5 +20,5 @@ export async function handleEnvelope(engine, env) {
 /** What a phone sees: the same snapshot, trimmed. */
 export function phoneSnapshot(engine) {
   const s = engine.snapshot({ events: 40 });
-  return { ...s, heat: undefined, history: Object.fromEntries(Object.entries(s.history).map(([k, v]) => [k, v.slice(-7)])), days: s.days.slice(-7) };
+  return { ...s, heat: undefined, history: Object.fromEntries(Object.entries(s.history).map(([k, v]) => [k, v.slice(-7)])), siteHistory: s.siteHistory && Object.fromEntries(Object.entries(s.siteHistory).map(([k, v]) => [k, v.slice(-7)])), days: s.days.slice(-7) };
 }

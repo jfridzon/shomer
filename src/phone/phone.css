@@ -37,3 +37,23 @@ h1{margin:8px 0 14px;font-size:34px;line-height:1.1;letter-spacing:-.025em}
 .spin{width:16px;height:16px;border-radius:50%;border:2px solid color-mix(in srgb,var(--ac) 30%,transparent);border-top-color:var(--ac);animation:spin 1s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(min-width:700px){.pv{max-width:620px;margin:0 auto;left:0;right:0}}
+
+/* tappable limit cards and the 7-day chart */
+.lcard{margin-bottom:8px;padding:12px 14px;cursor:pointer;transition:transform .2s var(--ease)}
+.lcard:active{transform:scale(.985)}
+.lrow2{display:flex;gap:12px;align-items:center}
+.ldet{margin-top:12px;padding-top:12px;border-top:1px solid var(--sep);animation:rise .28s var(--ease)}
+@keyframes rise{from{opacity:0;transform:translateY(-4px)}}
+.mini7{display:flex;gap:6px;align-items:flex-end;height:92px;margin-top:6px}
+.mini7 div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;height:100%}
+.mini7 i{display:block;width:100%;border-radius:4px;background:color-mix(in srgb,var(--ac) 40%,transparent)}
+.mini7 i.t{background:var(--ac)} .mini7 i.o{background:var(--warn)}
+.mini7 span{font-size:9.5px;color:var(--ink3);font-variant-numeric:tabular-nums} .mini7 em{font-style:normal;font-size:10px;color:var(--ink3)}
+.wk.stack button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%;background:none;border:0;padding:0;border-radius:8px;cursor:pointer;color:inherit}
+.wk.stack .col{display:flex;flex-direction:column-reverse;width:100%;min-height:3px;border-radius:6px;overflow:hidden;gap:1.5px;opacity:.5;transition:opacity .2s}
+.wk.stack .col i{display:block;width:100%;min-height:2px}
+.wk.stack button[aria-pressed=true] .col{opacity:1}
+.daydet{margin-top:12px;padding-top:12px;border-top:1px solid var(--sep)}
+.drow{display:flex;align-items:center;gap:8px;margin-top:8px;font-variant-numeric:tabular-nums}
+.drow>i{width:8px;height:8px;border-radius:2px;flex:none}
+.cnt{font-size:11px;color:var(--ink3);margin-left:-6px}

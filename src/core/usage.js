@@ -29,6 +29,12 @@ export function history(usage, limitId, now, resetHour, n = 28) {
   return lastDays(now, n, resetHour).map(k => Math.round(((usage.days[k]?.limits?.[limitId]) || 0) / 60));
 }
 
+/** Minutes per day for each of these sites over the last n days, oldest first. */
+export function siteHistory(usage, sites, now, resetHour, n = 28) {
+  const days = lastDays(now, n, resetHour);
+  return Object.fromEntries([...new Set(sites)].map(s => [s, days.map(k => Math.round(((usage.days[k]?.sites?.[s]) || 0) / 60))]));
+}
+
 /** 7 x 24 grid of minutes: weekday by hour, over the last n days. */
 export function heat(usage, now, resetHour, n = 28) {
   const grid = [...Array(7)].map(() => new Array(24).fill(0));

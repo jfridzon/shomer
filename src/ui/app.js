@@ -1,7 +1,7 @@
 // Shomer desktop app. Every screen is drawn from one snapshot of the service (GET /api/state) and every
 // change is a command (POST /api/command). The service decides; this file only shows and asks.
 
-import { $, $$, esc, hm, clock, timeOf, when, untilText, daysText, hmText, DAYS, lens, Spring, seg, toggle, glassLight, ico, fav, favs, setIconSource, name, barColor } from '../shared/ui.js';
+import { $, $$, esc, hm, clock, timeOf, when, untilText, daysText, hmText, DAYS, lens, Spring, seg, toggle, glassLight, ico, fav, favs, setIconSource, name, barColor, brandColor, learnBrand } from '../shared/ui.js';
 import { mark, animateMark, lockMoment } from '../shared/logo.js';
 import { toSVG } from '../shared/qr.js';
 import { normalizeDomain, POPULAR } from '../core/domains.js';
@@ -31,6 +31,10 @@ const commitTitle = () => M()?.title || (level() === 'off' ? 'Commitment off' : 
 const colorOf = id => PALETTE[Math.max(0, cfg().limits.findIndex(l => l.id === id)) % PALETTE.length];
 const dayStart = () => D.state.nextReset - 864e5;
 const hist = id => D.history[id] || new Array(28).fill(0);
+// what Insights charts: each site in its own brand color when the service reports per-site time, otherwise each limit
+const series = () => D.siteHistory
+  ? [...new Set(cfg().limits.flatMap(l => l.sites))].map(x => ({ id: x, name: name(x), site: x, color: brandColor(x), h: D.siteHistory[x] || new Array(28).fill(0) }))
+  : cfg().limits.map(l => ({ id: l.id, name: l.name, site: l.sites[0], color: colorOf(l.id), h: hist(l.id) }));
 const allowedMin = l => l.allowedSec / 60, usedMin = l => l.usedSec / 60;
 const applying = () => lims().filter(l => l.applies);
 const blockedVisits = since => D.events.filter(e => e.kind === 'blocked' && e.t >= since);
@@ -184,18 +188,19 @@ function limCard(l) {
 
 V.insights = () => {
   const days = S.period, idx = [...Array(days)].map((_, i) => 28 - days + i);
-  const L = cfg().limits;
+  const L = cfg().limits, SR = series();
+  SR.forEach(x => learnBrand(x.site, () => render(true)));
   const right = seg('per', [[7, 'Week'], [14, '2 weeks'], [28, 'Month']], days, 'Period');
-  const any = L.some(l => hist(l.id).some(v => v > 0));
+  const any = SR.some(x => x.h.some(v => v > 0));
   if (!any) return head(`Last ${days} days`, 'Insights', right) + `<div class="card glass empty">${ico('insights', 40)}<h2>Nothing to show yet</h2><p class="k">Charts fill in as you browse sites that have a limit.</p></div>`;
-  const tot = i => L.reduce((a, l) => a + (hist(l.id)[i] || 0), 0);
+  const tot = i => SR.reduce((a, x) => a + (x.h[i] || 0), 0);
   const per = idx.map(tot), prevIdx = idx.map(i => i - days).filter(i => i >= 0);
   const avg = per.reduce((a, b) => a + b, 0) / days, pavg = prevIdx.length ? prevIdx.map(tot).reduce((a, b) => a + b, 0) / prevIdx.length : 0;
   const ch = pavg ? Math.round((avg - pavg) / pavg * 100) : null;
   const under = Math.round(idx.filter(i => L.every(l => (hist(l.id)[i] || 0) <= l.minutes)).length / days * 100);
   const bv = blockedVisits(D.now - days * 864e5);
   const late = bv.filter(e => { const h = new Date(e.t).getHours(); return h >= 22 || h < 4; }).length;
-  const top = L.map(l => ({ l, sum: idx.reduce((a, i) => a + (hist(l.id)[i] || 0), 0), prev: prevIdx.reduce((a, i) => a + (hist(l.id)[i] || 0), 0) })).sort((a, b) => b.sum - a.sum);
+  const top = SR.map(x => ({ x, sum: idx.reduce((a, i) => a + (x.h[i] || 0), 0), prev: prevIdx.reduce((a, i) => a + (x.h[i] || 0), 0) })).sort((a, b) => b.sum - a.sum);
   const order = [1, 2, 3, 4, 5, 6, 0];
   return head(`Last ${days} days`, 'Insights', right) + `
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:14px">
@@ -203,26 +208,26 @@ V.insights = () => {
    <div class="card glass lg"><div class="k">Days within limits</div><div class="big">${under}%</div><div class="k">${Math.round(under * days / 100)} of ${days} days</div></div>
    <div class="card glass lg"><div class="k">Blocked visits</div><div class="big">${bv.length}</div><div class="k">${bv.length ? `${Math.round(late / bv.length * 100)}% after 10 PM` : 'None'}</div></div>
   </div>
-  <div class="card glass" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:15px">Time per day</b><div class="legend" id="legend">${L.map(l => `<button type="button" data-id="${l.id}" aria-pressed="${!S.hidden[l.id]}"><i style="background:${colorOf(l.id)}"></i>${esc(l.name)}</button>`).join('')}</div></div><div class="fig" id="stack"><svg></svg></div></div>
+  <div class="card glass" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:15px">Time per day</b><div class="legend" id="legend">${SR.map(x => `<button type="button" data-id="${esc(x.id)}" aria-pressed="${!S.hidden[x.id]}"><i style="background:${x.color}"></i>${esc(x.name)}</button>`).join('')}</div></div><div class="fig" id="stack"><svg></svg></div></div>
   <div class="grid" style="grid-template-columns:${D.heat ? 'minmax(0,1.3fr) minmax(0,1fr)' : 'minmax(0,1fr)'}">
    ${D.heat ? `<div class="card glass"><b style="font-size:15px">When you browse</b><div class="k" style="margin-bottom:12px">Minutes on limited sites by hour, last 4 weeks</div><div class="heat">${order.map(d => `<span>${DAYS[d]}</span>` + D.heat[d].map((v, h) => `<i style="background:color-mix(in srgb,var(--ac) ${Math.min(100, v * 3)}%,var(--track))" data-tip="${DAYS[d]} ${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'} · ${v} min"></i>`).join('')).join('')}<span></span>${[...Array(24)].map((_, h) => `<span style="text-align:center">${h % 6 ? '' : (h % 12 || 12) + (h < 12 ? 'a' : 'p')}</span>`).join('')}</div></div>` : ''}
-   <div class="card glass"><b style="font-size:15px">Where the time goes</b><div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">${top.map(o => { const d = o.prev ? Math.round((o.sum - o.prev) / o.prev * 100) : null; return `<div style="display:flex;align-items:center;gap:10px">${fav(o.l.sites[0])}<div style="flex:1"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(o.l.name)}</span><span style="font-variant-numeric:tabular-nums">${hm(o.sum / days)}<span class="k">/day</span></span></div><div class="bar" style="margin-top:5px"><i style="width:${top[0].sum ? Math.round(o.sum / top[0].sum * 100) : 0}%;background:${colorOf(o.l.id)}"></i></div></div><span class="delta ${d === null ? '' : d <= 0 ? 'good' : 'bad'}" style="width:46px;text-align:right">${d === null ? '' : (d > 0 ? '+' : '') + d + '%'}</span></div>`; }).join('')}</div></div>
+   <div class="card glass"><b style="font-size:15px">Where the time goes</b><div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">${top.map(o => { const d = o.prev ? Math.round((o.sum - o.prev) / o.prev * 100) : null; return `<div style="display:flex;align-items:center;gap:10px">${fav(o.x.site)}<div style="flex:1"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(o.x.name)}</span><span style="font-variant-numeric:tabular-nums">${hm(o.sum / days)}<span class="k">/day</span></span></div><div class="bar" style="margin-top:5px"><i style="width:${top[0].sum ? Math.round(o.sum / top[0].sum * 100) : 0}%;background:${o.x.color}"></i></div></div><span class="delta ${d === null ? '' : d <= 0 ? 'good' : 'bad'}" style="width:46px;text-align:right">${d === null ? '' : (d > 0 ? '+' : '') + d + '%'}</span></div>`; }).join('')}</div></div>
   </div>`;
 };
 function drawChart() {
   const box = $('#stack'); if (!box) return;
-  const s = $('svg', box), days = S.period, idx = [...Array(days)].map((_, i) => 28 - days + i), vis = cfg().limits.filter(l => !S.hidden[l.id]);
+  const s = $('svg', box), days = S.period, idx = [...Array(days)].map((_, i) => 28 - days + i), vis = series().filter(x => !S.hidden[x.id]);
   const draw = () => {
     const W = box.clientWidth, H = box.clientHeight, ml = 36, mb = 24, mt = 8, iw = W - ml, ih = H - mb - mt;
     if (W < 50) return;
-    const tot = idx.map(i => vis.reduce((a, l) => a + (hist(l.id)[i] || 0), 0)), lim = vis.reduce((a, l) => a + l.minutes, 0);
+    const tot = idx.map(i => vis.reduce((a, x) => a + (x.h[i] || 0), 0)), lim = Object.keys(S.hidden).some(k => S.hidden[k]) ? 0 : cfg().limits.reduce((a, l) => a + l.minutes, 0);
     const mx = Math.max(60, lim, ...tot) * 1.08, y = v => mt + ih - v / mx * ih, bw = iw / days;
     const stepM = mx > 600 ? 240 : mx > 300 ? 120 : 60;
     let g = '';
     for (let t = 0; t <= mx; t += stepM) g += `<line x1="${ml}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--sep)"/><text x="${ml - 6}" y="${y(t) + 4}" text-anchor="end">${t / 60}h</text>`;
     idx.forEach((i, k) => {
       let acc = 0; const x = ml + k * bw + bw * 0.18, w = bw * 0.64;
-      vis.forEach((l, j) => { const v = hist(l.id)[i] || 0; if (!v) return; const top = y(acc + v); g += `<rect x="${x}" y="${top}" width="${w}" height="${Math.max(0, y(acc) - top - (j < vis.length - 1 ? 1.5 : 0))}" rx="${Math.min(4, w / 3)}" fill="${colorOf(l.id)}" opacity=".9"/>`; acc += v; });
+      vis.forEach((sr, j) => { const v = sr.h[i] || 0; if (!v) return; const top = y(acc + v); g += `<rect x="${x}" y="${top}" width="${w}" height="${Math.max(0, y(acc) - top - (j < vis.length - 1 ? 1.5 : 0))}" rx="${Math.min(4, w / 3)}" fill="${sr.color}" opacity=".92"/>`; acc += v; });
       const dt = new Date(D.now - (27 - i) * 864e5);
       if (W > 520 || k % 2 === 0) g += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${days > 14 ? dt.getDate() : DAYS[dt.getDay()]}</text>`;
       g += `<rect class="hit" data-k="${k}" x="${ml + k * bw}" y="${mt}" width="${bw}" height="${ih}" fill="transparent"/>`;
@@ -230,7 +235,7 @@ function drawChart() {
     if (lim) g += `<line x1="${ml}" x2="${W}" y1="${y(lim)}" y2="${y(lim)}" stroke="var(--ink3)" stroke-dasharray="4 4"/><text x="${W}" y="${y(lim) - 6}" text-anchor="end">Your limits: ${hm(lim)}</text>`;
     s.innerHTML = g;
     $$('.hit', s).forEach(r => {
-      r.onpointermove = e => { const i = idx[+r.dataset.k]; const dt = new Date(D.now - (27 - i) * 864e5); r.setAttribute('fill', 'var(--track)'); showTip(`<b>${dt.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</b>` + vis.map(l => `<div style="display:flex;gap:16px;justify-content:space-between"><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${colorOf(l.id)}"></i> ${esc(l.name)}</span><span>${hm(hist(l.id)[i] || 0)}</span></div>`).join(''), e.clientX, e.clientY); };
+      r.onpointermove = e => { const i = idx[+r.dataset.k]; const dt = new Date(D.now - (27 - i) * 864e5); r.setAttribute('fill', 'var(--track)'); showTip(`<b>${dt.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</b>` + vis.map(sr => `<div style="display:flex;gap:16px;justify-content:space-between"><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${sr.color}"></i> ${esc(sr.name)}</span><span>${hm(sr.h[i] || 0)}</span></div>`).join(''), e.clientX, e.clientY); };
       r.onpointerleave = () => { r.setAttribute('fill', 'transparent'); hideTip(); };
     });
   };
