@@ -61,6 +61,10 @@ The service serves `src/ui` at `http://127.0.0.1:47321/app/`. The page gets a ra
 
 The site icons are real favicons. The service fetches each site's page, picks the best `<link rel=icon>` (plain icons at 32 px or more and SVG over Apple touch icons, which often have a white tile), caches it, and serves it to the app. It resolves DNS itself, so it can still fetch the icon of a site the hosts file is blocking.
 
+### Linking to another program
+
+The screens never assume the engine is Shomer's own. A service that sits on top of another blocker can hand `createServers` its own engine (the same `snapshot()` and `submit()` shape) and add a `managed` object to the snapshot: which settings the other program owns (`off`, for example `focus` or `limit.days`) and the text to show in their place. The app and the phone hide those controls and show that text. Such a service passes `systemDNS: true` to `Icons`, so fetching an icon never reaches around the other program's hosts file, and starts the menu bar item with `SHOMER_HELPER=off` when the other program counts time itself.
+
 ## The phone
 
 See [PHONE.md](PHONE.md). In short: pairing shares a random 256-bit key through a QR code. On Wi-Fi the phone signs every request with HMAC-SHA256 (the computer answers nothing unsigned and refuses replays). Away from home, both sides exchange AES-256-GCM sealed files through a private GitHub repository: the phone drops commands into `inbox/`, the computer publishes its state to a `state` branch that it replaces on every update, so the repository never grows.

@@ -24,6 +24,10 @@ const view = $('#view');
 const cfg = () => D.config;
 const lims = () => D.state.limits;
 const level = () => cfg().commitment.level;
+// A service linked to another program says which settings that program owns (D.managed.off) and what to show instead.
+const M = () => D.managed || null;
+const can = k => !M()?.off?.includes(k);
+const commitTitle = () => M()?.title || (level() === 'off' ? 'Commitment off' : `${LEVEL[level()].t} commitment`);
 const colorOf = id => PALETTE[Math.max(0, cfg().limits.findIndex(l => l.id === id)) % PALETTE.length];
 const dayStart = () => D.state.nextReset - 864e5;
 const hist = id => D.history[id] || new Array(28).fill(0);
@@ -112,8 +116,8 @@ function paintShell() {
   const shut = level() !== 'off' || !!D.state.focus;
   const st = $('#cstatus');
   if (!$('.mk', st)) st.innerHTML = mark(34, { open: !shut, animated: true, cls: 'ac' }) + '<div><b></b><span></span></div>';
-  $('b', st).textContent = D.state.focus ? 'Focus on' : level() === 'off' ? 'Commitment off' : `${LEVEL[level()].t} commitment`;
-  $('span', st).textContent = D.state.focus ? 'Until ' + timeOf(D.state.focus.end) : LEVEL[level()].s;
+  $('b', st).textContent = D.state.focus ? 'Focus on' : commitTitle();
+  $('span', st).textContent = D.state.focus ? 'Until ' + timeOf(D.state.focus.end) : M()?.short || LEVEL[level()].s;
   const svg = $('.mk', st);
   if (svg.classList.contains('open') === shut) animateMark(svg, shut, { sound: false });
 }
@@ -136,7 +140,7 @@ V.today = () => {
   const ls = applying(), T = ls.reduce((a, l) => a + allowedMin(l), 0), U = ls.reduce((a, l) => a + Math.min(usedMin(l), allowedMin(l)), 0);
   const pct = T ? U / T : 0, C = 2 * Math.PI * 52;
   const date = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-  const right = `${D.state.focus ? '' : '<button class="btn sec lg" id="focus">Focus</button>'}<button class="btn pri lg" data-add>+ Add limit</button>`;
+  const right = `${D.state.focus || !can('focus') ? '' : '<button class="btn sec lg" id="focus">Focus</button>'}<button class="btn pri lg" data-add>+ Add limit</button>`;
   if (!cfg().limits.length) return head(date, 'Today', right) + `<div class="card glass empty">${mark(56, { cls: 'ac' })}<h2>No limits yet</h2><p class="k">Pick a site and how many minutes it gets each day.</p><button class="btn pri lg" data-add>+ Add your first limit</button></div>`;
   const yest = cfg().limits.reduce((a, l) => a + (hist(l.id)[26] || 0), 0);
   return head(date, 'Today', right) + `
@@ -200,8 +204,8 @@ V.insights = () => {
    <div class="card glass lg"><div class="k">Blocked visits</div><div class="big">${bv.length}</div><div class="k">${bv.length ? `${Math.round(late / bv.length * 100)}% after 10 PM` : 'None'}</div></div>
   </div>
   <div class="card glass" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:15px">Time per day</b><div class="legend" id="legend">${L.map(l => `<button type="button" data-id="${l.id}" aria-pressed="${!S.hidden[l.id]}"><i style="background:${colorOf(l.id)}"></i>${esc(l.name)}</button>`).join('')}</div></div><div class="fig" id="stack"><svg></svg></div></div>
-  <div class="grid" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)">
-   <div class="card glass"><b style="font-size:15px">When you browse</b><div class="k" style="margin-bottom:12px">Minutes on limited sites by hour, last 4 weeks</div><div class="heat">${order.map(d => `<span>${DAYS[d]}</span>` + D.heat[d].map((v, h) => `<i style="background:color-mix(in srgb,var(--ac) ${Math.min(100, v * 3)}%,var(--track))" data-tip="${DAYS[d]} ${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'} · ${v} min"></i>`).join('')).join('')}<span></span>${[...Array(24)].map((_, h) => `<span style="text-align:center">${h % 6 ? '' : (h % 12 || 12) + (h < 12 ? 'a' : 'p')}</span>`).join('')}</div></div>
+  <div class="grid" style="grid-template-columns:${D.heat ? 'minmax(0,1.3fr) minmax(0,1fr)' : 'minmax(0,1fr)'}">
+   ${D.heat ? `<div class="card glass"><b style="font-size:15px">When you browse</b><div class="k" style="margin-bottom:12px">Minutes on limited sites by hour, last 4 weeks</div><div class="heat">${order.map(d => `<span>${DAYS[d]}</span>` + D.heat[d].map((v, h) => `<i style="background:color-mix(in srgb,var(--ac) ${Math.min(100, v * 3)}%,var(--track))" data-tip="${DAYS[d]} ${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'} · ${v} min"></i>`).join('')).join('')}<span></span>${[...Array(24)].map((_, h) => `<span style="text-align:center">${h % 6 ? '' : (h % 12 || 12) + (h < 12 ? 'a' : 'p')}</span>`).join('')}</div></div>` : ''}
    <div class="card glass"><b style="font-size:15px">Where the time goes</b><div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">${top.map(o => { const d = o.prev ? Math.round((o.sum - o.prev) / o.prev * 100) : null; return `<div style="display:flex;align-items:center;gap:10px">${fav(o.l.sites[0])}<div style="flex:1"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(o.l.name)}</span><span style="font-variant-numeric:tabular-nums">${hm(o.sum / days)}<span class="k">/day</span></span></div><div class="bar" style="margin-top:5px"><i style="width:${top[0].sum ? Math.round(o.sum / top[0].sum * 100) : 0}%;background:${colorOf(o.l.id)}"></i></div></div><span class="delta ${d === null ? '' : d <= 0 ? 'good' : 'bad'}" style="width:46px;text-align:right">${d === null ? '' : (d > 0 ? '+' : '') + d + '%'}</span></div>`; }).join('')}</div></div>
   </div>`;
 };
@@ -239,8 +243,8 @@ V.limits = () => {
   return head(`${cfg().limits.length} limits`, 'Limits', '<button class="btn pri lg" data-add>+ New limit</button>') + `
   <div class="lbl-k">Daily time limits</div>
   <div class="rows glass" style="margin-bottom:18px">${cfg().limits.map(l => `<div class="row tap" data-edit="${l.id}" role="button" tabindex="0"><div class="favs">${favs(l.sites)}</div><div class="t"><b>${esc(l.name)}</b><span>${esc(l.sites.join(', '))}</span></div><span class="k">${daysText(l.days)}</span><b style="width:70px;text-align:right;font-variant-numeric:tabular-nums">${hm(l.minutes)}</b><span class="k" aria-hidden="true">›</span></div>`).join('') || '<div class="row"><span class="k">None yet. Sites with a limit can be used for a set time each day.</span></div>'}</div>
-  <div class="lbl-k">Quiet hours</div>
-  <div class="rows glass"><div class="row"><div style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:color-mix(in srgb,var(--ac) 14%,transparent)" class="ac">${ico('moon', 17)}</div><div class="t"><b>Every limited site, ${hmText(q.from)} to ${hmText(q.to)}</b><span>Sites on the blocked list stay blocked anyway</span></div><button class="mini lg" id="qedit">Change</button>${toggle('quiet', q.on, 'Quiet hours')}</div></div>`;
+  ${can('quiet') || M()?.quiet ? `<div class="lbl-k">Quiet hours</div>
+  <div class="rows glass"><div class="row"><div style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:color-mix(in srgb,var(--ac) 14%,transparent)" class="ac">${ico('moon', 17)}</div>${can('quiet') ? `<div class="t"><b>Every limited site, ${hmText(q.from)} to ${hmText(q.to)}</b><span>Sites on the blocked list stay blocked anyway</span></div><button class="mini lg" id="qedit">Change</button>${toggle('quiet', q.on, 'Quiet hours')}` : `<div class="t"><b>${esc(M().quiet.title)}</b><span>${esc(M().quiet.text)}</span></div>`}</div></div>` : ''}`;
 };
 
 V.blocked = () => {
@@ -248,12 +252,16 @@ V.blocked = () => {
   return head('In every browser, on any network', 'Blocked sites') + `
   <div class="card glass" style="margin-bottom:14px"><label for="addb" class="k">Block a site</label><div class="input" style="margin-top:8px"><input id="addb" placeholder="example.com" autocomplete="off" spellcheck="false" autocapitalize="off"><button class="btn pri lg" id="addbtn" style="height:32px">Block</button></div>
   ${POPULAR.some(d => !B.some(b => b.domain === d)) ? `<div class="sug" style="margin-top:12px">${POPULAR.filter(d => !B.some(b => b.domain === d)).map(d => `<button type="button" class="lg" data-qb="${d}">${fav(d)}${esc(name(d))}</button>`).join('')}</div>` : ''}</div>
-  <div class="rows glass" style="margin-bottom:18px">${B.map(b => `<div class="row">${fav(b.domain)}<div class="t"><b>${esc(name(b.domain))}</b><span>${esc(b.domain)} · ${b.window ? `${daysText(b.window.days)}, ${hmText(b.window.from)} to ${hmText(b.window.to)}` : 'Always'}</span></div><button class="mini lg" data-bedit="${b.id}">Edit</button>${toggle('b_' + b.id, b.on, 'Block ' + b.domain)}</div>`).join('') || '<div class="row"><span class="k">Nothing blocked yet.</span></div>'}</div>
+  <div class="rows glass" style="margin-bottom:18px">${B.map(b => `<div class="row">${fav(b.domain)}<div class="t"><b>${esc(name(b.domain))}</b><span>${esc(b.domain)} · ${b.window ? `${daysText(b.window.days)}, ${hmText(b.window.from)} to ${hmText(b.window.to)}` : 'Always'}</span></div>${can('block.window') ? `<button class="mini lg" data-bedit="${b.id}">Edit</button>` : ''}${toggle('b_' + b.id, b.on, 'Block ' + b.domain)}</div>`).join('') || '<div class="row"><span class="k">Nothing blocked yet.</span></div>'}</div>
+  ${M()?.blocked ? `<p class="k" style="margin:-6px 4px 18px">${esc(M().blocked)}</p>` : ''}
   ${bv.length ? `<div class="lbl-k">Recent blocked visits</div><div class="rows glass">${bv.map(e => `<div class="row">${fav(e.host)}<div class="t"><b>${esc(name(e.host))}</b><span>${REASON[e.reason] || ''}</span></div><span class="k">${when(e.t, D.now)}</span></div>`).join('')}</div>` : ''}`;
 };
 
 V.adult = () => {
   const on = cfg().adult.on;
+  if (!can('adult') && M()?.adult) return head(M().adult.small || 'Always on', 'Adult filter') + `
+  <div class="card glass" style="display:flex;align-items:center;gap:16px;margin-bottom:14px"><div style="flex:1"><b style="font-size:16px">Block adult websites</b><div class="k">${esc(M().adult.text)}</div></div><span class="chip">${on ? 'On' : 'Off'}</span></div>
+  ${M().adult.rows?.length ? `<div class="rows glass">${M().adult.rows.map(([b, t]) => `<div class="row"><div class="t"><b>${esc(b)}</b><span>${esc(t)}</span></div></div>`).join('')}</div>` : ''}`;
   return head('Optional', 'Adult filter') + `
   <div class="card glass" style="display:flex;align-items:center;gap:16px;margin-bottom:14px"><div style="flex:1"><b style="font-size:16px">Block adult websites</b><div class="k">Filtered by Cloudflare for Families inside your browsers, with SafeSearch forced on</div></div>${toggle('adult', on, 'Adult filter')}</div>
   <div class="lbl-k">When it is on</div>
@@ -286,12 +294,12 @@ V.settings = () => {
   const L = LEVEL[level()], c = cfg();
   const shut = level() !== 'off';
   return head(`Shomer ${esc(D.version)}`, 'Settings', seg('mode', [['simple', 'Simple'], ['adv', 'Advanced']], S.advanced ? 'adv' : 'simple', 'Detail')) + `
-  <div class="card glass lg" style="display:flex;align-items:center;gap:16px;margin-bottom:18px;flex-wrap:wrap">${mark(44, { cls: 'ac', open: !shut, animated: true })}<div style="flex:1;min-width:200px"><b style="font-size:16px">${level() === 'off' ? 'Commitment off' : L.t + ' commitment'}</b><div class="k">${L.d}</div></div><button class="btn sec lg" id="chcommit">Change</button></div>
+  <div class="card glass lg" style="display:flex;align-items:center;gap:16px;margin-bottom:18px;flex-wrap:wrap">${mark(44, { cls: 'ac', open: !shut, animated: true })}<div style="flex:1;min-width:200px"><b style="font-size:16px">${esc(commitTitle())}</b><div class="k">${esc(M()?.detail || L.d)}</div></div>${can('commitment') ? '<button class="btn sec lg" id="chcommit">Change</button>' : ''}</div>
   <div class="lbl-k">General</div>
   <div class="rows glass" style="margin-bottom:18px">
    <div class="row"><div class="t"><b>Computer name</b><span>What your phone calls it</span></div><div class="input" style="width:200px;min-height:36px"><input id="dname" value="${esc(c.deviceName)}" maxlength="40" style="font-size:14px"></div></div>
-   <div class="row"><div class="t"><b>Day starts at</b><span>Limits refill at this time</span></div><select class="plain" id="reset">${[...Array(13)].map((_, h) => `<option value="${h}" ${h === c.resetHour ? 'selected' : ''}>${h === 0 ? '12:00 AM' : h === 12 ? '12:00 PM' : h + ':00 AM'}</option>`).join('')}</select></div>
-   <div class="row"><div class="t"><b>Block private windows</b><span>Incognito, InPrivate and guest windows</span></div>${toggle('priv', c.privateWindows, 'Block private windows')}</div>
+   <div class="row"><div class="t"><b>Day starts at</b><span>Limits refill at this time</span></div>${can('resetHour') ? `<select class="plain" id="reset">${[...Array(13)].map((_, h) => `<option value="${h}" ${h === c.resetHour ? 'selected' : ''}>${h === 0 ? '12:00 AM' : h === 12 ? '12:00 PM' : h + ':00 AM'}</option>`).join('')}</select>` : `<b>${hmText(`${c.resetHour}:00`)}</b>`}</div>
+   ${can('private') ? `<div class="row"><div class="t"><b>Block private windows</b><span>Incognito, InPrivate and guest windows</span></div>${toggle('priv', c.privateWindows, 'Block private windows')}</div>` : ''}
   </div>
   <div class="lbl-k">Your data</div>
   <div class="rows glass" style="margin-bottom:18px">
@@ -299,10 +307,10 @@ V.settings = () => {
   </div>
   ${S.advanced ? `<div class="lbl-k">Protection</div>
   <div class="rows glass" style="margin-bottom:18px">
-   <div class="row"><div class="t"><b>Service</b><span>Runs as ${D.platform === 'win' ? 'SYSTEM' : 'root'} and repairs the hosts file and browser policies every minute</span></div><span class="chip">${api.demo ? 'Demo' : 'Running'}</span></div>
+   <div class="row"><div class="t"><b>Service</b><span>${M()?.service ? esc(M().service) : `Runs as ${D.platform === 'win' ? 'SYSTEM' : 'root'} and repairs the hosts file and browser policies every minute`}</span></div><span class="chip">${api.demo ? 'Demo' : 'Running'}</span></div>
    <div class="row"><div class="t"><b>Browser helper</b><span>Reads the front tab to count time</span></div><span class="chip ${D.agent.connected ? '' : 'low'}">${D.agent.connected ? 'Connected' : 'Not running'}</span></div>
-   <div class="row"><div class="t"><b>VPN and proxy extensions</b><span>${shut ? 'Blocked while a commitment is on' : 'Blocked when a commitment is on'}</span></div></div>
-   <div class="row"><div class="t"><b>Uninstall</b><span>${D.uninstallAllowed ? (level() === 'off' ? 'Allowed: commitment is off' : 'Allowed for the next hour') : 'Needs permission first, like any other loosening'}</span></div>${D.uninstallAllowed ? '' : '<button class="btn sec lg" id="uninst">Allow</button>'}</div>
+   ${M() ? '' : `<div class="row"><div class="t"><b>VPN and proxy extensions</b><span>${shut ? 'Blocked while a commitment is on' : 'Blocked when a commitment is on'}</span></div></div>`}
+   ${can('uninstall') ? `<div class="row"><div class="t"><b>Uninstall</b><span>${D.uninstallAllowed ? (level() === 'off' ? 'Allowed: commitment is off' : 'Allowed for the next hour') : 'Needs permission first, like any other loosening'}</span></div>${D.uninstallAllowed ? '' : '<button class="btn sec lg" id="uninst">Allow</button>'}</div>` : M()?.uninstall ? `<div class="row"><div class="t"><b>Uninstall</b><span>${esc(M().uninstall)}</span></div></div>` : ''}
   </div>
   <div class="lbl-k">About</div>
   <div class="rows glass"><div class="row"><div class="t"><b>Open source</b><span>Free, MIT license</span></div><a class="btn sec lg" href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a></div></div>` : '<p class="k" style="margin:0 4px">Protection, uninstall and version are in Advanced.</p>'}`;
@@ -410,17 +418,17 @@ function openFocus() {
 }
 
 function openLimit(l) {
-  const ed = !!l;
+  const ed = !!l, fixedSites = ed && !can('limit.sites');
   const f = ed ? { name: l.name, sites: [...l.sites], mins: l.minutes, kind: 'time', days: [...l.days] } : { name: '', sites: [], mins: 30, kind: 'time', days: [0, 1, 2, 3, 4, 5, 6] };
   const sugg = q => POPULAR.filter(d => !f.sites.includes(d) && (!q || d.includes(q) || name(d).toLowerCase().includes(q))).slice(0, 10);
   const paint = () => {
     openSheet(`<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2>${ed ? 'Edit limit' : 'New limit'}</h2>${ed ? '' : seg('kind', [['time', 'Time limit'], ['block', 'Always block']], f.kind, 'Kind')}</div>
-    <div class="fld"><label for="site">Sites</label><div class="input" id="sbox">${f.sites.map((d, i) => `<span class="pill">${fav(d)}${esc(d)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(d)}">×</button></span>`).join('')}<input id="site" placeholder="${f.sites.length ? 'Add another' : 'Type a site, like youtube.com'}" autocomplete="off" spellcheck="false" autocapitalize="off"></div><div class="sug" id="sug">${sugg('').map(d => `<button type="button" class="lg" data-s="${d}">${fav(d)}${esc(name(d))}</button>`).join('')}</div>${f.sites.length > 1 ? '<span class="k">These sites share one daily timer.</span>' : ''}</div>
+    ${fixedSites ? `<div class="fld"><div class="lb">${f.sites.length > 1 ? 'Sites, sharing one daily timer' : 'Site'}</div><div style="display:flex;gap:6px;flex-wrap:wrap">${f.sites.map(d => `<span class="chip mute">${fav(d)}${esc(d)}</span>`).join('')}</div></div>` : `<div class="fld"><label for="site">Sites</label><div class="input" id="sbox">${f.sites.map((d, i) => `<span class="pill">${fav(d)}${esc(d)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(d)}">×</button></span>`).join('')}<input id="site" placeholder="${f.sites.length ? 'Add another' : 'Type a site, like youtube.com'}" autocomplete="off" spellcheck="false" autocapitalize="off"></div><div class="sug" id="sug">${sugg('').map(d => `<button type="button" class="lg" data-s="${d}">${fav(d)}${esc(name(d))}</button>`).join('')}</div>${f.sites.length > 1 ? `<span class="k">${can('limit.group') ? 'These sites share one daily timer.' : 'Each site gets its own limit.'}</span>` : ''}</div>`}
     ${f.kind === 'time' ? `<div class="fld"><div class="lb" style="display:flex;justify-content:space-between"><span>Time per day</span><b id="mv" style="font-size:20px;color:var(--ink)">${hm(f.mins)}</b></div><div class="range"><input type="range" id="mins" min="5" max="240" step="5" value="${Math.min(240, f.mins)}" aria-label="Minutes per day" style="--p:${(Math.min(240, f.mins) - 5) / 235 * 100}%"></div><div class="sug">${[15, 30, 45, 60, 90, 120].map(m => `<button type="button" class="np lg" data-p="${m}" aria-pressed="${m === f.mins}">${hm(m)}</button>`).join('')}</div></div>
-    <div class="fld"><div class="lb">Days</div><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-d="${d}" aria-pressed="${f.days.includes(d)}" aria-label="${DAYS[d]}">${DAYS[d][0]}</button>`).join('')}</div></div>
-    <details class="adv"><summary>Name</summary><div class="input" style="margin-top:10px"><input id="lname" value="${esc(f.name)}" placeholder="${esc(f.sites[0] ? name(f.sites[0]) : 'Automatic')}" maxlength="40" style="font-size:14px"></div></details>` : '<p class="lead" style="margin-top:16px">These sites will not open in any browser.</p>'}
-    ${ed && level() !== 'off' ? `<p class="k" style="margin:14px 0 0">Less time applies now. More time or removing it follows your ${LEVEL[level()].t} commitment.</p>` : ''}
-    <div class="foot">${ed ? '<button class="btn danger" id="del" style="margin-right:auto">Delete</button>' : ''}<button class="btn sec" id="cx">Cancel</button><button class="btn pri" id="sv">${ed ? 'Save' : f.kind === 'block' ? 'Block' : 'Add limit'}</button></div>`);
+    ${can('limit.days') ? `<div class="fld"><div class="lb">Days</div><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-d="${d}" aria-pressed="${f.days.includes(d)}" aria-label="${DAYS[d]}">${DAYS[d][0]}</button>`).join('')}</div></div>` : ''}
+    ${can('limit.name') ? `<details class="adv"><summary>Name</summary><div class="input" style="margin-top:10px"><input id="lname" value="${esc(f.name)}" placeholder="${esc(f.sites[0] ? name(f.sites[0]) : 'Automatic')}" maxlength="40" style="font-size:14px"></div></details>` : ''}` : '<p class="lead" style="margin-top:16px">These sites will not open in any browser.</p>'}
+    ${ed && level() !== 'off' ? `<p class="k" style="margin:14px 0 0">${esc(M()?.limitNote || `Less time applies now. More time or removing it follows your ${LEVEL[level()].t} commitment.`)}</p>` : ''}
+    <div class="foot">${ed && can('limit.remove') ? '<button class="btn danger" id="del" style="margin-right:auto">Delete</button>' : ''}<button class="btn sec" id="cx">Cancel</button><button class="btn pri" id="sv">${ed ? 'Save' : f.kind === 'block' ? 'Block' : 'Add limit'}</button></div>`);
     const sh = $('#sheet');
     $$('.seg', sh).forEach(sg => { lens(sg, $('[aria-pressed=true]', sg)); $$('button', sg).forEach(b => b.onclick = () => { f.kind = b.dataset.v; paint(); }); });
     const bindS = () => $$('[data-s]', sh).forEach(b => b.onclick = () => { f.sites.push(b.dataset.s); paint(); });
@@ -431,14 +439,16 @@ function openLimit(l) {
     const r = $('#mins'); if (r) r.oninput = () => { f.mins = +r.value; $('#mv').textContent = hm(f.mins); r.style.setProperty('--p', (f.mins - 5) / 235 * 100 + '%'); $$('[data-p]', sh).forEach(b => b.setAttribute('aria-pressed', +b.dataset.p === f.mins)); };
     const ln = $('#lname'); if (ln) ln.oninput = () => { f.name = ln.value; };
     const si = $('#site');
-    const addTyped = () => { const d = normalizeDomain(si.value); if (d && !f.sites.includes(d)) { f.sites.push(d); paint(); return true; } if (si.value.trim()) shake($('#sbox')); return false; };
-    si.onkeydown = e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTyped(); } else if (e.key === 'Backspace' && !si.value && f.sites.length) { f.sites.pop(); paint(); } };
-    si.oninput = () => { $('#sug').innerHTML = sugg(si.value.trim().toLowerCase()).map(d => `<button type="button" class="lg" data-s="${d}">${fav(d)}${esc(name(d))}</button>`).join(''); bindS(); };
+    const addTyped = () => { if (!si) return false; const d = normalizeDomain(si.value); if (d && !f.sites.includes(d)) { f.sites.push(d); paint(); return true; } if (si.value.trim()) shake($('#sbox')); return false; };
+    if (si) {
+      si.onkeydown = e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTyped(); } else if (e.key === 'Backspace' && !si.value && f.sites.length) { f.sites.pop(); paint(); } };
+      si.oninput = () => { $('#sug').innerHTML = sugg(si.value.trim().toLowerCase()).map(d => `<button type="button" class="lg" data-s="${d}">${fav(d)}${esc(name(d))}</button>`).join(''); bindS(); };
+    }
     $('#cx').onclick = () => closeSheet();
     const dl = $('#del'); if (dl) dl.onclick = () => { closeSheet(true); act({ type: 'limit.remove', id: l.id }, { ok: `${l.name} deleted` }); };
     $('#sv').onclick = async () => {
-      if (si.value.trim()) addTyped();
-      if (!f.sites.length) { si.focus(); return toast('Add at least one site'); }
+      if (si?.value.trim()) addTyped();
+      if (!f.sites.length) { si?.focus(); return toast('Add at least one site'); }
       if (f.kind === 'time' && !f.days.length) return toast('Pick at least one day');
       closeSheet(true);
       if (f.kind === 'block') {

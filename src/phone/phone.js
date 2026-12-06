@@ -91,9 +91,12 @@ class DemoLink {
 
 // ---------- commands
 const cfg = () => D.config, level = () => cfg().commitment.level;
+// a computer linked to another program says which settings that program owns (D.managed) and what to show instead
+const M = () => D?.managed || null, can = k => !M()?.off?.includes(k);
 async function act(cmd, ok) {
   let kind;
   try { kind = classify(cfg(), validate(cfg(), cmd)); } catch (e) { toast(e.message); return; }
+  if (kind === 'loosen' && M()?.phone) { toast(M().phone); return; }
   let password = null, secret = null;
   if (kind === 'loosen' && level() !== 'off') {
     const auth = level() === 'firm' ? 'password' : 'guardian';
@@ -155,7 +158,7 @@ P.today = () => {
    ${lims().length ? `<div class="card glass" style="display:flex;gap:16px;align-items:center;margin-bottom:12px">${ring(T ? U / T : 0, 100, 12)}<div><div class="k">Used on ${esc(cfg().deviceName)}</div><div class="big">${hm(U)}</div><div class="k">of ${hm(T)} · resets ${timeOf(D.state.nextReset)}</div></div></div>
    ${lims().map(l => `<div class="card glass lrow">${fav(l.sites[0])}<div style="flex:1"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(l.name)}</b><span class="k">${left(l)}</span></div><div class="bar" style="margin-top:6px"><i style="width:${l.allowedSec ? Math.min(100, Math.round(l.usedSec / l.allowedSec * 100)) : 0}%;background:${barColor(l.status)}"></i></div></div></div>`).join('')}`
    : `<div class="card glass" style="text-align:center;padding:30px 16px"><b>No limits yet</b><div class="k" style="margin-top:4px">Add one in Limits.</div></div>`}
-   ${f ? '' : '<button class="btn pri wide" style="margin-top:6px" data-go="focus">Start Focus</button>'}${sync()}`;
+   ${f || !can('focus') ? '' : '<button class="btn pri wide" style="margin-top:6px" data-go="focus">Start Focus</button>'}${sync()}`;
 };
 P.focus = () => {
   const f = D.state.focus;
@@ -174,7 +177,7 @@ P.focus = () => {
 P.limits = () => `${top()}<h1>Limits</h1>${sentBar()}${pendBar()}
   <div class="rows glass" style="margin-bottom:12px">${lims().map(l => `<div class="row">${fav(l.sites[0])}<div class="t"><b>${esc(l.name)}</b><span>${daysText(l.days)}</span></div><div class="step"><button data-pd="${l.id}" data-d="-15" aria-label="15 minutes less" ${l.minutes <= 15 ? 'disabled' : ''}>−</button><span>${hm(l.minutes)}</span><button data-pd="${l.id}" data-d="15" aria-label="15 minutes more">+</button></div></div>`).join('') || '<div class="row"><span class="k">None yet.</span></div>'}</div>
   <div style="display:flex;gap:8px"><button class="btn sec wide" id="padd">+ Limit</button><button class="btn sec wide" id="pblock">Block a site</button></div>
-  <p class="k" style="margin:10px 4px 0">Less time applies now. More time ${level() === 'off' ? 'applies now too' : level() === 'firm' ? 'needs your password and waits 15 minutes' : 'needs your guardian and waits 24 hours'}.</p>${sync()}`;
+  <p class="k" style="margin:10px 4px 0">${M()?.phoneNote ? esc(M().phoneNote) : `Less time applies now. More time ${level() === 'off' ? 'applies now too' : level() === 'firm' ? 'needs your password and waits 15 minutes' : 'needs your guardian and waits 24 hours'}.`}</p>${sync()}`;
 P.insights = () => {
   const L = cfg().limits, H = D.history, T = L.reduce((a, l) => a + l.minutes, 0);
   const day = i => L.reduce((a, l) => a + ((H[l.id] || [])[i] || 0), 0);
@@ -185,9 +188,9 @@ P.insights = () => {
    <div class="rows glass">${L.map(l => ({ l, a: (H[l.id] || []).reduce((x, y) => x + y, 0) / 7 })).sort((a, b) => b.a - a.a).map(({ l, a }) => `<div class="row">${fav(l.sites[0])}<div class="t"><b>${esc(l.name)}</b></div><span class="k">${hm(a)} a day</span></div>`).join('')}</div>${sync()}`;
 };
 P.settings = () => `${top()}<h1>Settings</h1>
-  <div class="card glass" style="display:flex;align-items:center;gap:14px;margin-bottom:12px">${mark(40, { cls: 'ac', animated: true, open: level() === 'off' })}<div><b>${LEVEL[level()]} commitment</b><div class="k">${level() === 'off' ? 'Changes apply right away' : level() === 'firm' ? 'Loosening needs your password, then waits 15 minutes' : "Loosening needs your guardian's password, then waits 24 hours"}. Set on the computer.</div></div></div>
+  <div class="card glass" style="display:flex;align-items:center;gap:14px;margin-bottom:12px">${mark(40, { cls: 'ac', animated: true, open: level() === 'off' })}<div><b>${M() ? esc(M().title) : `${LEVEL[level()]} commitment`}</b><div class="k">${M() ? esc(M().detail) : `${level() === 'off' ? 'Changes apply right away' : level() === 'firm' ? 'Loosening needs your password, then waits 15 minutes' : "Loosening needs your guardian's password, then waits 24 hours"}. Set on the computer.`}</div></div></div>
   <div class="rows glass" style="margin-bottom:12px">
-   <div class="row"><div class="t"><b>Adult filter</b><span>On ${esc(cfg().deviceName)}</span></div>${toggle('padult', cfg().adult.on, 'Adult filter')}</div>
+   <div class="row"><div class="t"><b>Adult filter</b><span>On ${esc(cfg().deviceName)}</span></div>${can('adult') ? toggle('padult', cfg().adult.on, 'Adult filter') : `<span class="k">${cfg().adult.on ? 'Always on' : 'Off'}</span>`}</div>
    <div class="row"><div class="t"><b>This phone's name</b><span>What the computer shows</span></div><div class="input" style="width:150px;min-height:36px"><input id="pname" value="${esc(phoneName())}" maxlength="40" style="font-size:15px"></div></div>
    <div class="row"><div class="t"><b>Connected through</b><span>${link.via === 'demo' ? 'Demo' : [link.lan && 'Same Wi-Fi', link.gh && 'GitHub'].filter(Boolean).join(' and ')}</span></div></div>
   </div>
@@ -214,7 +217,7 @@ function render() {
 function go(t) { S.tab = t; paintTabs(); render(); pv.scrollTop = 0; }
 function paintTabs() {
   const t = $('#tabs'); t.hidden = false;
-  if (!$('button', t)) { t.innerHTML = '<span class="lens"></span>' + TABS.map(([k, n, i]) => `<button data-t="${k}">${ico(i, 22)}${n}</button>`).join(''); $$('button', t).forEach(x => x.onclick = () => { vibrate(5); go(x.dataset.t); }); }
+  if (!$('button', t)) { t.innerHTML = '<span class="lens"></span>' + TABS.filter(([k]) => k !== 'focus' || can('focus')).map(([k, n, i]) => `<button data-t="${k}">${ico(i, 22)}${n}</button>`).join(''); $$('button', t).forEach(x => x.onclick = () => { vibrate(5); go(x.dataset.t); }); }
   $$('button', t).forEach(x => x.dataset.t === S.tab ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
   requestAnimationFrame(() => lens(t, $('[aria-current]', t), 4));
 }

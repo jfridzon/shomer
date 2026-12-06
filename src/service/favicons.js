@@ -1,5 +1,6 @@
 // Site icons, fetched from the site itself (never from a third-party icon service) and cached on disk.
-// Lookups go straight to DNS, past the hosts file, so a site's icon still loads after it is blocked.
+// Lookups go straight to DNS, past the hosts file, so a site's icon still loads after it is blocked
+// (unless the service asks for the system's lookup; see Icons).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,7 +75,12 @@ export function iconLinks(html, base) {
 }
 
 export class Icons {
-  constructor(dir, { getImpl = get } = {}) { this.dir = dir; this.download = getImpl; this.inflight = new Map(); }
+  // systemDNS: look sites up the normal way, through the hosts file, for a service that must not reach
+  // around another program's blocking. A blocked site then shows the plain globe until it is unblocked.
+  constructor(dir, { getImpl = get, systemDNS = false } = {}) {
+    this.dir = dir; this.inflight = new Map();
+    this.download = systemDNS ? (url, o = {}) => getImpl(url, { ...o, lookupImpl: dns.lookup }) : getImpl;
+  }
 
   file(domain) {
     for (const ext of Object.keys(TYPES)) {

@@ -9,7 +9,8 @@
 import AppKit
 import WebKit
 
-// SHOMER_PORT / SHOMER_DATA / SHOMER_CODE point the app at a development sandbox (npm run dev)
+// SHOMER_PORT / SHOMER_DATA / SHOMER_CODE point the app at a development sandbox (npm run dev).
+// SHOMER_HELPER=off keeps the menu bar item but not the browser helper, for a service that counts time another way.
 let env = ProcessInfo.processInfo.environment
 let servicePort = Int(env["SHOMER_PORT"] ?? "") ?? 47321
 let dataDir = env["SHOMER_DATA"] ?? "/Library/Application Support/Shomer"
@@ -255,7 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.setActivationPolicy(.accessory)
             bar = MenuBar()
             bar?.open = { [weak self] in self?.showWindow() }
-            helper.start()
+            if env["SHOMER_HELPER"] != "off" { helper.start() }
         } else {
             showWindow()
         }
