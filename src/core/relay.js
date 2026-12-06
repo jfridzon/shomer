@@ -35,27 +35,47 @@ export class GitHub {
   constructor({ repo, token, fetchImpl = globalThis.fetch.bind(globalThis), api = 'https://api.github.com' }) {
     Object.assign(this, { repo, token, f: fetchImpl, api });
   }
-  async call(method, path, body, extra = {}) {
-    const r = await this.f(`${this.api}/repos/${this.repo}/contents/${path}`, {
+  req(method, p, body, extra = {}) {
+    return this.f(`${this.api}/repos/${this.repo}/${p}`, {
       method, cache: 'no-store',
       headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}), ...extra },
       body: body ? JSON.stringify(body) : undefined,
     });
-    return r;
   }
-  async read(path, etag) {
-    const r = await this.call('GET', path, null, etag ? { 'If-None-Match': etag } : {});
+  call(method, path, body, extra = {}) { return this.req(method, `contents/${path}`, body, extra); }
+  async read(path, etag, ref) {
+    const r = await this.call('GET', path + (ref ? `?ref=${encodeURIComponent(ref)}` : ''), null, etag ? { 'If-None-Match': etag } : {});
     if (r.status === 304) return { unchanged: true, etag };
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`GitHub ${r.status}`);
     const j = await r.json();
     return { text: dec64(j.content || ''), sha: j.sha, etag: r.headers.get('etag') };
   }
-  async write(path, text, sha, message = 'shomer') {
+  async write(path, text, sha, message = 'shomer', tries = 3) {
     const r = await this.call('PUT', path, { message, content: enc64(text), ...(sha ? { sha } : {}) });
-    if (r.status === 409 || r.status === 422) { const cur = await this.read(path); return this.write(path, text, cur?.sha, message); }
+    // someone else wrote it first (or our sha is stale): fetch the current sha and try again, a few times
+    if ((r.status === 409 || r.status === 422) && tries > 0) { const cur = await this.read(path); return this.write(path, text, cur?.sha, message, tries - 1); }
     if (!r.ok) throw new Error(`GitHub ${r.status}`);
     return (await r.json()).content.sha;
+  }
+  /**
+   * Make `branch` a single commit holding one file. Each update replaces the last one instead of adding to
+   * the history, so a sync repository stays small however long it runs.
+   */
+  async publish(branch, path, text, message = 'shomer', init = true) {
+    const json = async r => { if (!r.ok) throw new Error(`GitHub ${r.status}`); return r.json(); };
+    const rb = await this.req('POST', 'git/blobs', { content: enc64(text), encoding: 'base64' });
+    if (rb.status === 409 && init) { // a brand-new repository has no git data until its first file
+      await this.write('README.md', 'Shomer sync. Everything here is encrypted on your devices.\n', null, 'shomer: start');
+      return this.publish(branch, path, text, message, false);
+    }
+    const blob = await json(rb);
+    const tree = await json(await this.req('POST', 'git/trees', { tree: [{ path, mode: '100644', type: 'blob', sha: blob.sha }] }));
+    const commit = await json(await this.req('POST', 'git/commits', { message, tree: tree.sha, parents: [] }));
+    const up = await this.req('PATCH', `git/refs/heads/${branch}`, { sha: commit.sha, force: true });
+    if (up.status === 404 || up.status === 422) await json(await this.req('POST', 'git/refs', { ref: `refs/heads/${branch}`, sha: commit.sha }));
+    else await json(up);
+    return commit.sha;
   }
   async list(dir) {
     const r = await this.call('GET', dir);

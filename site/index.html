@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Daily time limits for any website, site blocking and an adult filter. Free and open source, for Mac and Windows, with a phone app.">
+<meta property="og:title" content="Shomer">
+<meta property="og:description" content="Daily time limits for any website. Free and open source, for Mac and Windows, with a phone app.">
+<meta property="og:image" content="shared/brand/icon-512.png">
+<title>Shomer · Daily time limits for any website</title>
+<link rel="icon" href="shared/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/brand/icon-180.png">
+<link rel="stylesheet" href="shared/base.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div class="paper" aria-hidden="true"><i style="left:-12%;top:-18%;width:52vw;height:52vw;background:var(--ac)"></i><i style="right:-14%;top:30%;width:44vw;height:40vw;background:light-dark(#f3b78f,#5a3426)"></i></div>
+
+<header class="top">
+  <a class="brand" href="./"><span id="brandmark"></span>Shomer</a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#phone">Phone</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/jfridzon/shomer" class="gh">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="heromark" id="heromark"></div>
+    <h1>Daily time limits<br>for any website.</h1>
+    <p class="lede">Block what you don't need and filter adult content. Free and open source, for Mac and Windows, with a phone app.</p>
+    <div class="cta">
+      <a class="btn pri lg" href="#install">Install</a>
+      <a class="btn sec lg" href="app/?demo">Open the demo</a>
+    </div>
+  </section>
+
+  <section class="stage reveal" aria-label="Live demo">
+    <div class="window glass">
+      <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+      <iframe src="app/?demo&amp;platform=mac" title="Shomer demo" loading="lazy"></iframe>
+    </div>
+    <p class="k center">Live demo. It runs in your browser and changes nothing on your computer.</p>
+  </section>
+
+  <section id="features" class="features">
+    <article class="feat main reveal">
+      <h2>Time limits</h2>
+      <p>Give a site a daily budget. Time counts only while you're on it. When it's used up, the site closes until tomorrow.</p>
+    </article>
+    <article class="feat main reveal">
+      <h2>Blocking</h2>
+      <p>Block a site all day or on a schedule, in every browser. Focus blocks everything you limit, right now.</p>
+    </article>
+    <article class="feat main reveal">
+      <h2>Adult filter</h2>
+      <p>One switch: family DNS, SafeSearch and YouTube Restricted Mode in Chrome, Edge, Brave, Arc and Firefox.</p>
+    </article>
+    <article class="feat reveal">
+      <h3>Commitment</h3>
+      <p>Choose how hard it is to undo. Right away, after a password and 15 minutes, or only with a guardian after 24 hours.</p>
+    </article>
+    <article class="feat reveal">
+      <h3>No extension</h3>
+      <p>Shomer works below the browser, with the hosts file and the same policies companies use. There's no extension to switch off.</p>
+    </article>
+    <article class="feat reveal">
+      <h3>Private</h3>
+      <p>Everything runs on your computer. No account, no server, no tracking.</p>
+    </article>
+  </section>
+
+  <section id="phone" class="phone reveal">
+    <div class="copy">
+      <h2>Your phone, in sync</h2>
+      <p>Pair with a QR code. See time left, start Focus and change limits from an iPhone or Android phone.</p>
+      <p>On the same Wi-Fi it talks to the computer directly. Away from home it goes through a private GitHub repository you own, encrypted with a key only your devices have.</p>
+      <a class="btn sec lg" href="phone/?demo">Open the phone demo</a>
+    </div>
+    <div class="handset glass"><iframe src="phone/?demo" title="Shomer phone demo" loading="lazy"></iframe></div>
+  </section>
+
+  <section id="install" class="install">
+    <h2 class="reveal">Install</h2>
+    <p class="lede reveal">Shomer needs <a href="https://nodejs.org">Node.js 22</a> or newer. It's free, with no subscription.</p>
+    <div class="cols">
+      <div class="card glass reveal">
+        <h3>Mac</h3>
+        <p class="k">macOS 13 or newer, in Terminal.</p>
+        <pre><code>git clone https://github.com/jfridzon/shomer.git
+cd shomer
+sudo sh scripts/install-mac.sh</code></pre>
+        <p class="k">For the app window, install Apple's command line tools first: <code>xcode-select --install</code></p>
+      </div>
+      <div class="card glass reveal">
+        <h3>Windows</h3>
+        <p class="k">Windows 10 or 11, in PowerShell as administrator.</p>
+        <pre><code>git clone https://github.com/jfridzon/shomer.git
+cd shomer
+powershell -ExecutionPolicy Bypass `
+  -File scripts\install-windows.ps1</code></pre>
+        <p class="k">Shomer appears in the Start menu and in Settings › Apps.</p>
+      </div>
+      <div class="card glass reveal wide">
+        <h3>Phone</h3>
+        <p class="k">iPhone or Android.</p>
+        <p>On the computer, open Shomer › Phone and scan the code. Add it to your home screen from the browser's share menu.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>MIT license</span>
+  <a href="https://github.com/jfridzon/shomer">Source on GitHub</a>
+  <a href="https://github.com/jfridzon/shomer/blob/main/docs/SECURITY.md">How it holds up</a>
+</footer>
+
+<script type="module" src="site.js"></script>
+</body>
+</html>

@@ -2,7 +2,6 @@
 // With SHOMER_ROOT set it runs as a normal user against a sandbox folder instead.
 
 import fs from 'node:fs';
-import path from 'node:path';
 import { DATA, files, PLATFORM, PORT, LAN_PORT, SRC, SANDBOX } from './paths.js';
 import { makeLog } from './store.js';
 import { Engine } from './engine.js';
@@ -17,8 +16,8 @@ const log = makeLog(files.log);
 const token = ensureToken(files.token);
 const enforcer = new Enforcer({ log });
 const engine = new Engine({ files, enforcer, log, platform: PLATFORM }).load();
-const icons = new Icons(files.icons, path.join(SRC, 'shared', 'icons'));
-const relay = new Relay({ engine, log });
+const icons = new Icons(files.icons);
+const relay = new Relay({ engine, log, icons });
 const servers = createServers({
   engine, icons, token, src: SRC, port: PORT, lanPort: LAN_PORT, log,
   onSync: () => relay.kick(),

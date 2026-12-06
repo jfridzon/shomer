@@ -5,10 +5,24 @@
   "license": "MIT",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22" },
+  "homepage": "https://jfridzon.github.io/shomer/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jfridzon/shomer.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "shomer": "bin/shomer.js"
+  },
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
     "dev": "node scripts/dev.js",
-    "demo": "node scripts/build-pages.js && node scripts/serve-static.js _site"
+    "demo": "node scripts/build-pages.js && node scripts/serve-static.js _site",
+    "build:site": "node scripts/build-pages.js",
+    "build:mac": "sh mac/build.sh",
+    "screenshots": "node scripts/screenshots.mjs",
+    "check:qr": "sh scripts/check-qr.sh"
   }
 }

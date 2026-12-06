@@ -48,6 +48,8 @@ export function publicConfig(c) {
   const { commitment, sync, ...rest } = c;
   return {
     ...rest,
+    // waiting changes can carry a new password's derived key: never let that out
+    pending: (rest.pending || []).map(({ secrets, ...p }) => p),
     commitment: {
       level: commitment.level,
       hasPassword: !!commitment.password,

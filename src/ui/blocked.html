@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Blocked by Shomer</title>
+<link rel="icon" href="/shared/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/shared/base.css">
+<style>
+body{display:grid;place-items:center;min-height:100%;padding:24px;overflow:auto;text-align:center}
+.box{max-width:440px;display:flex;flex-direction:column;align-items:center;gap:10px}
+h1{margin:18px 0 0;font-size:28px;letter-spacing:-.02em;line-height:1.15}
+p{margin:0;color:var(--ink2);font-size:15px}
+.site{display:inline-flex;align-items:center;gap:8px;margin-top:6px;padding:6px 12px 6px 8px;border-radius:16px;background:var(--track);font-weight:600}
+.when{margin-top:14px;font-size:13px;color:var(--ink3)}
+</style>
+</head>
+<body>
+<div class="paper" aria-hidden="true"><i style="left:-10%;top:-20%;width:50vw;height:50vw;background:var(--ac)"></i></div>
+<main class="box" id="box"></main>
+<script type="module">
+import { mark, animateMark } from '/shared/logo.js';
+import { fav, esc, untilText, setIconSource } from '/shared/ui.js';
+const q = new URLSearchParams(location.search);
+const d = (q.get('d') || '').slice(0, 253), r = q.get('r') || 'always', label = (q.get('l') || d).slice(0, 60), until = Number(q.get('u')) || 0;
+// the blocked site can't be reached for its own icon, so it comes from Shomer, signed for this one site
+if (q.get('s')) setIconSource(x => `/api/icon?d=${encodeURIComponent(x)}&s=${encodeURIComponent(q.get('s'))}`);
+const T = {
+  limit: [`${label} is done for today`, 'You used today’s time.'],
+  focus: ['Focus is on', 'Limited sites are blocked until it ends.'],
+  quiet: ['Quiet hours', 'Limited sites are blocked until morning.'],
+  schedule: [`${label} is blocked right now`, 'It is on a schedule.'],
+  always: [`${label} is blocked`, 'You chose to block this site.'],
+}[r] || ['Blocked', ''];
+document.getElementById('box').innerHTML = `${mark(96, { animated: true, open: true, cls: 'ac' })}<h1>${esc(T[0])}</h1><p>${esc(T[1])}</p>${d ? `<span class="site">${fav(d)}${esc(d)}</span>` : ''}${until ? `<div class="when">Opens again ${untilText(until)}</div>` : ''}`;
+setTimeout(() => animateMark(document.querySelector('.mk'), true, { sound: false }), 250);
+</script>
+</body>
+</html>

@@ -53,5 +53,6 @@ export function siteName(domain) {
   return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
+// Suggestions only; nothing is limited unless the person picks it.
 export const POPULAR = ['youtube.com', 'tiktok.com', 'instagram.com', 'reddit.com', 'x.com', 'facebook.com', 'netflix.com',
-  'twitch.tv', 'pinterest.com', 'amazon.com', 'linkedin.com', 'discord.com', 'cnn.com', 'espn.com', 'roblox.com', 'chess.com'];
+  'twitch.tv', 'disneyplus.com', 'espn.com', 'linkedin.com'];

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Shomer</title>
+<link rel="icon" href="../shared/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../shared/base.css">
+<link rel="stylesheet" href="app.css">
+<script>
+  // set the shell and platform before the first paint, so nothing jumps
+  (() => { const q = new URLSearchParams(location.search), d = document.documentElement;
+    d.dataset.shell = q.get('shell') || 'browser';
+    d.dataset.platform = q.get('platform') || (/Win/.test(navigator.platform) ? 'win' : 'mac'); })();
+</script>
+</head>
+<body>
+<div class="paper" aria-hidden="true"><i style="left:-8%;top:-24%;width:46vw;height:46vw;background:var(--ac)"></i><i style="right:-10%;bottom:-34%;width:48vw;height:44vw;background:light-dark(#f3b78f,#5a3426)"></i></div>
+<div class="drag" aria-hidden="true"></div>
+<div class="app pre" id="app" hidden>
+  <aside class="side">
+    <div class="brand" id="brand"></div>
+    <nav class="nav" id="nav" aria-label="Sections"></nav>
+    <div class="grow"></div>
+    <button class="status glass lg" id="cstatus" type="button"></button>
+  </aside>
+  <main class="main">
+    <section class="view" id="view" aria-live="polite"></section>
+  </main>
+</div>
+<div class="scrim" id="scrim"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="tip" id="tip"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

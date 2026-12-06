@@ -4,10 +4,10 @@ import { relayKey, sealJSON, openJSON, GitHub } from '../core/relay.js';
 import { handleEnvelope, phoneSnapshot } from './inbox.js';
 
 export class Relay {
-  constructor({ engine, log = () => {}, fetchImpl, everyMs = 20000 }) {
-    Object.assign(this, { engine, log, fetchImpl, everyMs });
+  constructor({ engine, log = () => {}, fetchImpl, icons = null, everyMs = 20000 }) {
+    Object.assign(this, { engine, log, fetchImpl, icons, everyMs });
     this.results = [];      // outcomes the phone is waiting to see
-    this.stateSha = null; this.lastPush = 0; this.lastKey = null; this.timer = null; this.busy = false;
+    this.lastPush = 0; this.lastSig = null; this.timer = null; this.busy = false;
     this.status = { ok: null, error: null, at: 0 };
   }
 
@@ -35,10 +35,13 @@ export class Relay {
       }
       this.results = this.results.slice(0, 20);
       const now = this.engine.now();
-      if (fresh || now - this.lastPush > 60000) {
-        const snap = { ...phoneSnapshot(this.engine), results: this.results };
-        this.stateSha = await gh.write('state.json', await sealJSON(key, snap), this.stateSha, 'shomer: update');
-        this.lastPush = now;
+      const snap = { ...phoneSnapshot(this.engine), results: this.results };
+      const sig = signature(snap);
+      // publish what changed, at most once a minute, and a heartbeat every 10 minutes
+      if (fresh || now - this.lastPush > 600000 || (sig !== this.lastSig && now - this.lastPush > 60000)) {
+        snap.icons = this.iconsFor(this.engine.config);
+        await gh.publish('state', 'state.json', await sealJSON(key, snap), 'shomer: update');
+        this.lastPush = now; this.lastSig = sig;
       }
       this.status = { ok: true, error: null, at: now };
     } catch (e) {
@@ -47,7 +50,25 @@ export class Relay {
     } finally { this.busy = false; }
   }
 
+  /** The phone can't fetch some sites' icons itself (they refuse other origins), so send the cached ones. */
+  iconsFor(c) {
+    const out = {};
+    if (!this.icons) return out;
+    let room = 300000;
+    for (const d of new Set([...c.limits.flatMap(l => l.sites), ...c.blocked.map(b => b.domain)])) {
+      const u = this.icons.dataURI(d);
+      if (u && u.length < room) { out[d] = u; room -= u.length; }
+    }
+    return out;
+  }
+
   start() { this.stop(); const loop = async () => { await this.step(); this.timer = setTimeout(loop, this.everyMs); }; loop(); }
   stop() { clearTimeout(this.timer); }
-  kick() { this.lastPush = 0; this.stateSha = null; setTimeout(() => this.step(), 50); }
+  kick() { this.lastPush = 0; setTimeout(() => this.step(), 50); }
+}
+
+// What the phone would notice: ignores the clock and counts usage in whole minutes.
+function signature(s) {
+  return JSON.stringify({ ...s, now: 0, agent: 0, live: s.live && [s.live.host, s.live.counting],
+    state: { ...s.state, limits: s.state.limits.map(l => ({ ...l, usedSec: Math.floor(l.usedSec / 60), leftSec: 0 })) } });
 }

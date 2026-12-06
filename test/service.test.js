@@ -216,7 +216,12 @@ test('HTTP: token, host check, commands, signed phone reads', async () => {
     assert.ok(!JSON.stringify((await json(`${base}/api/state`, { headers: auth })).body).includes('"key"'));
     const html = await fetch(`${base}/app/`); assert.equal(html.status, 200);
     assert.equal((await fetch(`${base}/app/../service/main.js`)).status, 404);
-    assert.equal((await fetch(`${base}/core/%2e%2e/service/main.js`)).status, 403);
+    for (const p of ['/core/%2e%2e/service/main.js', '/core/..%2fservice/main.js', '/shared/%2e%2e%2fservice%2fmain.js']) assert.ok([403, 404].includes((await fetch(base + p)).status), p);
+    // icons: the token, or a signature for that one site; nothing for a page probing what is cached
+    assert.equal((await fetch(`${base}/api/icon?d=twitch.tv`)).status, 401);
+    assert.equal((await fetch(`${base}/api/icon?d=twitch.tv&k=${token}`)).status, 404); // allowed (the stub has no icon)
+    assert.equal((await fetch(`${base}/api/icon?d=twitch.tv&s=${M.api.iconSig(token, 'twitch.tv')}`)).status, 404);
+    assert.equal((await fetch(`${base}/api/icon?d=youtube.com&s=${M.api.iconSig(token, 'twitch.tv')}`)).status, 401);
     // Wi-Fi port: closed until turned on, then only signed reads
     const lan = `http://127.0.0.1:${lanPort}`;
     assert.equal((await json(`${lan}/api/remote/state`)).status, 403);
@@ -229,6 +234,10 @@ test('HTTP: token, host check, commands, signed phone reads', async () => {
     assert.equal(ps.status, 200);
     assert.equal(ps.body.config.deviceName, 'Test Mac');
     assert.equal(ps.body.days.length, 7);
+    const isig = ps.body.iconSigs['twitch.tv'];
+    assert.equal((await fetch(`${lan}/api/icon?d=twitch.tv`)).status, 401);
+    assert.equal((await fetch(`${lan}/api/icon?d=twitch.tv&s=${isig}`)).status, 404); // allowed (the stub has no icon)
+    assert.equal((await fetch(`${lan}/api/icon?d=draftkings.com&s=${isig}`)).status, 401);
     const env = await M.remote.seal(engine.config.sync.pairKey, { cmd: { type: 'focus.start', minutes: 30 }, from: 'iPhone' });
     assert.equal((await json(`${lan}/api/remote/command`, { method: 'POST', body: JSON.stringify(env) })).body.status, 'applied');
     assert.equal((await fetch(`${lan}/app/`)).status, 404); // the desktop app is not served to the network
@@ -241,10 +250,25 @@ test('GitHub relay: encrypted notes in, encrypted state out', async () => {
   engine.config.sync.pairKey = M.crypto.randomB64(32);
   engine.config.sync.github = { repo: 'me/shomer-sync', token: 'github_pat_' + 'x'.repeat(30) };
   // a tiny in-memory GitHub
-  const repo = new Map(); let n = 0;
+  const repo = new Map(), git = new Map(), branches = new Map(); let n = 0;
   const fake = async (url, opt = {}) => {
-    const p = decodeURIComponent(new URL(url).pathname.replace(/^\/repos\/me\/shomer-sync\/contents\//, ''));
+    const u = new URL(url), rest = decodeURIComponent(u.pathname.replace(/^\/repos\/me\/shomer-sync\//, ''));
     const res = (status, body) => ({ status, ok: status < 300, headers: { get: () => null }, json: async () => body });
+    const body = opt.body ? JSON.parse(opt.body) : null;
+    if (rest.startsWith('git/')) {
+      const sha = 'g' + (++n);
+      if (rest === 'git/refs') { branches.set(body.ref.replace('refs/heads/', ''), body.sha); return res(201, {}); }
+      if (rest.startsWith('git/refs/heads/')) { const b = rest.slice(15); if (!branches.has(b)) return res(422, {}); branches.set(b, body.sha); return res(200, {}); }
+      git.set(sha, body); return res(201, { sha });
+    }
+    const p = rest.replace(/^contents\//, ''), ref = u.searchParams.get('ref');
+    if (ref) {
+      if (!branches.has(ref)) return res(404, {});
+      const commit = git.get(branches.get(ref));
+      assert.deepEqual(commit.parents, []); // every update replaces the last; no history piles up
+      const entry = git.get(commit.tree).tree.find(t => t.path === p);
+      return entry ? res(200, { content: git.get(entry.sha).content, sha: entry.sha }) : res(404, {});
+    }
     if (opt.method === 'PUT') { const sha = 'sha' + (++n); repo.set(p, { content: JSON.parse(opt.body).content, sha }); return res(201, { content: { sha } }); }
     if (opt.method === 'DELETE') { repo.delete(p); return res(200, {}); }
     if (repo.has(p)) return res(200, { content: repo.get(p).content, sha: repo.get(p).sha });
@@ -256,11 +280,14 @@ test('GitHub relay: encrypted notes in, encrypted state out', async () => {
   const env = await M.remote.seal(engine.config.sync.pairKey, { cmd: { type: 'focus.start', minutes: 45 }, from: 'Pixel 9' });
   await phone.write(`inbox/${Date.now()}-${env.id}.json`, await M.relay.sealJSON(key, env));
   assert.ok(!JSON.stringify([...repo.values()]).includes('focus.start')); // GitHub sees ciphertext only
-  const relay = new M.sync.Relay({ engine, fetchImpl: fake });
+  const icons = { dataURI: d => d === 'youtube.com' ? 'data:image/png;base64,AAAA' : null };
+  engine.config.limits = [{ id: 'l1', name: 'YouTube', sites: ['youtube.com'], minutes: 30, days: [0, 1, 2, 3, 4, 5, 6] }];
+  const relay = new M.sync.Relay({ engine, fetchImpl: fake, icons });
   await relay.step();
   assert.equal(engine.config.focus.minutes, 45);
   assert.equal([...repo.keys()].filter(k => k.startsWith('inbox/')).length, 0);
-  const state = await M.relay.openJSON(key, (await phone.read('state.json')).text);
+  const state = await M.relay.openJSON(key, (await phone.read('state.json', null, 'state')).text);
+  assert.deepEqual(state.icons, { 'youtube.com': 'data:image/png;base64,AAAA' });
   assert.equal(state.results[0].id, env.id);
   assert.equal(state.results[0].status, 'applied');
   assert.equal(state.config.deviceName, 'Test Mac');

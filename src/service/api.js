@@ -2,6 +2,7 @@
 // The phone (Wi-Fi mode) talks to a second port, and every request it makes is signed.
 
 import http from 'node:http';
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,6 +50,13 @@ export function lanAddress() {
 }
 
 /** The link a phone opens (or scans) to pair. Everything after # stays on the phone. */
+/**
+ * A signature that lets a page load one site's icon without the full token: the block page (signed by the
+ * helper with the local token) and the phone on Wi-Fi (signed by the service with the pairing key).
+ * Without it, any web page or anyone on the network could probe which sites are limited.
+ */
+export const iconSig = (key, domain) => createHmac('sha256', String(key)).update('icon:' + domain).digest('base64url');
+
 export function pairingLink(engine, lanPort) {
   const c = engine.config;
   const lan = c.sync.lan && lanAddress() ? `http://${lanAddress()}:${lanPort}` : null;
@@ -72,8 +80,11 @@ export function createServers({ engine, icons, token, src, port, lanPort, log, o
       if (req.method === 'GET' && u.pathname === '/blocked') return serveStatic(res, [['/', path.join(src, 'ui')]], '/blocked.html');
       if (req.method === 'GET' && !u.pathname.startsWith('/api/')) { if (serveStatic(res, mounts, u.pathname) === false) send(res, 404, 'Not found', 'text/plain'); return; }
 
-      const auth = req.headers.authorization || '';
-      if (!safeEqual(auth, `Bearer ${token}`)) return send(res, 401, { error: 'unauthorized' });
+      // images cannot send a header, so the icon route also takes the token as ?k=, or a per-site signature as ?s=
+      const isIcon = req.method === 'GET' && u.pathname === '/api/icon', q = u.searchParams;
+      const auth = req.headers.authorization || (isIcon && q.get('k') ? `Bearer ${q.get('k')}` : '');
+      const signed = isIcon && q.get('s') && safeEqual(q.get('s'), iconSig(token, q.get('d') || ''));
+      if (!signed && !safeEqual(auth, `Bearer ${token}`)) return send(res, 401, { error: 'unauthorized' });
 
       if (req.method === 'GET' && u.pathname === '/api/state') return send(res, 200, engine.snapshot());
       if (req.method === 'POST' && u.pathname === '/api/command') {
@@ -90,7 +101,8 @@ export function createServers({ engine, icons, token, src, port, lanPort, log, o
       if (req.method === 'GET' && u.pathname === '/api/icon') {
         const hit = await icons.get(u.searchParams.get('d') || '');
         if (!hit) return send(res, 404, { error: 'no icon' });
-        res.setHeader('Cache-Control', 'max-age=86400');
+        // an icon is someone else's file: never let it run as a page on this origin
+        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
         return send(res, 200, fs.readFileSync(hit.file), hit.type);
       }
       if (req.method === 'POST' && u.pathname === '/api/pair') {
@@ -110,12 +122,17 @@ export function createServers({ engine, icons, token, src, port, lanPort, log, o
       if (req.method === 'GET' && !u.pathname.startsWith('/api/')) { if (serveStatic(res, mounts.filter(m => m[0] !== '/app/'), u.pathname) === false) send(res, 404, 'Not found', 'text/plain'); return; }
       if (req.method === 'GET' && u.pathname === '/api/remote/state') {
         if (!(await checkRead(engine.config.sync.pairKey, '/api/remote/state', u.searchParams.get('ts'), u.searchParams.get('sig'), engine.now()))) return send(res, 401, { error: 'Not paired.' });
-        return send(res, 200, phoneSnapshot(engine));
+        const c = engine.config, icons = {};
+        for (const d of new Set([...c.limits.flatMap(l => l.sites), ...c.blocked.map(b => b.domain)])) icons[d] = iconSig(c.sync.pairKey, d);
+        return send(res, 200, { ...phoneSnapshot(engine), iconSigs: icons });
       }
       if (req.method === 'POST' && u.pathname === '/api/remote/command') return send(res, 200, await handleEnvelope(engine, await readBody(req)));
       if (req.method === 'GET' && u.pathname === '/api/icon') {
-        const hit = await icons.get(u.searchParams.get('d') || '');
+        const d = u.searchParams.get('d') || '', s = u.searchParams.get('s') || '';
+        if (!engine.config.sync.pairKey || !safeEqual(s, iconSig(engine.config.sync.pairKey, d))) return send(res, 401, { error: 'Not paired.' });
+        const hit = await icons.get(d);
         if (!hit) return send(res, 404, { error: 'no icon' });
+        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
         return send(res, 200, fs.readFileSync(hit.file), hit.type);
       }
       return send(res, 404, { error: 'not found' });

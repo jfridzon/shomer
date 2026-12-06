@@ -2,6 +2,7 @@
 // to the "blocked" page when the service says so. It holds no rules itself.
 
 import fs from 'node:fs';
+import { createHmac } from 'node:crypto';
 import { files, PORT, PLATFORM } from '../service/paths.js';
 import { hostOf } from '../core/domains.js';
 
@@ -33,7 +34,8 @@ async function loop() {
       const host = hostOf(s.url || '');
       if (r.block && host && Date.now() - (recent.get(host) || 0) > 4000) {
         recent.set(host, Date.now());
-        const q = new URLSearchParams({ d: r.block.domain, r: r.block.reason, l: r.block.label || '', u: r.block.until || '' });
+        const sig = createHmac('sha256', token).update('icon:' + r.block.domain).digest('base64url'); // lets the page show this one icon
+        const q = new URLSearchParams({ d: r.block.domain, r: r.block.reason, l: r.block.label || '', u: r.block.until || '', s: sig });
         await P.redirect(s, `${BASE}/blocked?${q}`);
       }
       for (const n of r.notes || []) await P.notify(n);
@@ -41,5 +43,12 @@ async function loop() {
     await wait(s && s.browser ? 2500 : 5000);
   }
 }
+
+// The Shomer app runs this as its child. If the app is killed, leave too: it restarts with a fresh helper.
+const parent = process.ppid;
+setInterval(() => {
+  if (process.platform !== 'win32' && process.ppid !== parent) process.exit(0); // re-parented to launchd
+  try { process.kill(parent, 0); } catch (e) { if (e.code === 'ESRCH') process.exit(0); }
+}, 5000).unref();
 
 loop();

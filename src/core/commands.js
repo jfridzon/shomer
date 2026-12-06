@@ -116,7 +116,7 @@ export function validate(config, cmd) {
       c.blocked = [...new Set((cmd.blocked || []).map(d => normalizeDomain(d) || fail(`"${d}" is not a website.`)))];
       c.adult = !!cmd.adult;
       c.level = LEVELS[cmd.level] ? cmd.level : 'off';
-      if (c.level !== 'off' && !cmd.newPassword) fail('Choose a password first.');
+      if (c.level === 'firm' && !cmd.newPassword) fail('Choose a password first.');
       if (c.level === 'locked' && !cmd.newGuardian) fail('Your guardian needs to choose a password first.');
       break;
     }
