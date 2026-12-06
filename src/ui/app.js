@@ -136,7 +136,7 @@ function topBars() {
   const f = D.state.focus;
   if (f) h += `<div class="focusbar">${ico('focus', 22)}<div style="flex:1"><b>Focus</b><div class="k">Every limited site is blocked until ${timeOf(f.end)}${f.from && f.from !== 'This computer' ? ' · started on ' + esc(f.from) : ''}</div></div><b class="fleft" style="font-size:22px">${clock(f.end - Date.now())}</b><button class="btn sec lg" id="fend">${level() === 'off' ? 'End' : 'End early'}</button></div>`;
   else if (D.state.quiet) h += `<div class="focusbar">${ico('moon', 22)}<div style="flex:1"><b>Quiet hours</b><div class="k">Limited sites are blocked until ${timeOf(D.state.quiet.until)}</div></div></div>`;
-  for (const p of D.pending) h += `<div class="pend">${ico('clock', 20)}<div style="flex:1"><b>${esc(p.summary)}</b><div class="k">Waiting until ${untilText(p.applyAt)}${p.from && p.from !== 'This computer' ? ' · asked from ' + esc(p.from) : ''}</div></div><button class="mini lg" data-cancel="${p.id}">Cancel</button></div>`;
+  for (const p of D.pending) h += `<div class="pend">${ico('clock', 20)}<div style="flex:1"><b>${esc(p.summary)}</b><div class="k">${p.ready ? 'Ready. Apply it with the password' : `Waiting until ${untilText(p.applyAt)}`}${p.from && p.from !== 'This computer' ? ' · asked from ' + esc(p.from) : ''}</div></div>${p.ready ? `<button class="mini lg pri" data-apply="${p.id}">Apply</button>` : ''}<button class="mini lg" data-cancel="${p.id}">Cancel</button></div>`;
   return h;
 }
 
@@ -303,7 +303,7 @@ V.settings = () => {
   <div class="lbl-k">General</div>
   <div class="rows glass" style="margin-bottom:18px">
    <div class="row"><div class="t"><b>Computer name</b><span>What your phone calls it</span></div><div class="input" style="width:200px;min-height:36px"><input id="dname" value="${esc(c.deviceName)}" maxlength="40" style="font-size:14px"></div></div>
-   <div class="row"><div class="t"><b>Day starts at</b><span>Limits refill at this time</span></div>${can('resetHour') ? `<select class="plain" id="reset">${[...Array(13)].map((_, h) => `<option value="${h}" ${h === c.resetHour ? 'selected' : ''}>${h === 0 ? '12:00 AM' : h === 12 ? '12:00 PM' : h + ':00 AM'}</option>`).join('')}</select>` : `<b>${hmText(`${c.resetHour}:00`)}</b>`}</div>
+   <div class="row"><div class="t"><b>Day starts at</b><span>${esc(M()?.settingsNote || "Limits refill at this time")}</span></div>${can('resetHour') ? `<select class="plain" id="reset">${[...Array(13)].map((_, h) => `<option value="${h}" ${h === c.resetHour ? 'selected' : ''}>${h === 0 ? '12:00 AM' : h === 12 ? '12:00 PM' : h + ':00 AM'}</option>`).join('')}</select>` : `<b>${hmText(`${c.resetHour}:00`)}</b>`}</div>
    ${can('private') ? `<div class="row"><div class="t"><b>Block private windows</b><span>Incognito, InPrivate and guest windows</span></div>${toggle('priv', c.privateWindows, 'Block private windows')}</div>` : ''}
   </div>
   <div class="lbl-k">Your data</div>
@@ -343,6 +343,7 @@ function wire(first) {
   $$('.lim', v).forEach(el => el.onpointerleave = () => el.classList.remove('open'));
   $$('[data-more]', v).forEach(b => b.onclick = e => { e.stopPropagation(); act({ type: 'limit.extend', id: b.dataset.more, minutes: +b.dataset.m }); });
   $$('[data-cancel]', v).forEach(b => b.onclick = () => act({ type: 'pending.cancel', id: b.dataset.cancel }, { ok: 'Cancelled' }));
+  $$('[data-apply]', v).forEach(b => b.onclick = () => act({ type: 'pending.apply', id: b.dataset.apply }));
   $$('.seg', v).forEach(sg => {
     lens(sg, $('[aria-pressed=true]', sg));
     $$('button', sg).forEach(b => b.onclick = () => {

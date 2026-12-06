@@ -114,9 +114,12 @@ export function iconURL(d) {
 // Real favicons, fetched live (no icons ship with the app). Until one loads, or if a site has none,
 // a quiet globe holds the place.
 const GLOBE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5c-2.4-2.6-3.6-5.4-3.6-8.5S9.6 6.1 12 3.5z"/></svg>';
+// icons already shown once are drawn straight in on the next render, so screens that refresh never flicker
+const shown = new Set();
+globalThis.__favOk = img => { img.parentNode?.classList.add('ok'); shown.add(img.getAttribute('src')); };
 export function fav(d, cls = 'fav') {
-  const u = iconURL(d);
-  return `<span class="${cls}" aria-hidden="true">${GLOBE}${u ? `<img src="${esc(u)}" alt="" loading="lazy" onload="this.parentNode.classList.add('ok')" onerror="this.remove()">` : ''}</span>`;
+  const u = iconURL(d), seen = !!u && shown.has(u);
+  return `<span class="${cls}${seen ? ' ok still' : ''}" aria-hidden="true">${GLOBE}${u ? `<img src="${esc(u)}" alt=""${seen ? '' : ' loading="lazy"'} onload="__favOk(this)" onerror="this.remove()">` : ''}</span>`;
 }
 /** One color rule for limit bars everywhere: blue while there is time, orange when low, grey when closed. */
 export const barColor = status => status === 'ok' || status === 'free' ? 'var(--ac)' : status === 'low' ? 'var(--warn)' : 'var(--ink3)';

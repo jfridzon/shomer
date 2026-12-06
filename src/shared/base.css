@@ -44,6 +44,7 @@ a{color:var(--ac)}
 .fav img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .35s var(--ease)}
 .fav.ok img{opacity:1}
 .fav.ok>svg{opacity:0}
+.fav.still img,.fav.still>svg{transition:none}
 .chip .fav,.pill .fav,.sug .fav{width:16px;height:16px;border-radius:4px}
 .favs{position:relative;display:flex;width:40px;flex:none}
 .cnt{position:absolute;right:-6px;bottom:-6px;min-width:20px;height:18px;padding:0 5px;border-radius:9px;background:var(--ac);color:#fff;font-size:10.5px;font-weight:700;display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg)}
@@ -137,3 +138,4 @@ input[type=time].plain{height:32px;border-radius:9px;border:0;background:var(--t
 .lockfx span{color:var(--ink3);font-size:14px;opacity:0;transition:opacity .4s .08s}
 .lockfx.done b{opacity:1;transform:none}.lockfx.done span{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.mini.pri{background:var(--ac);color:#fff}.mini.pri:hover{background:color-mix(in srgb,var(--ac) 85%,#000);color:#fff}
