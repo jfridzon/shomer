@@ -48,21 +48,20 @@
       </picture>
       <br><sub><b>Insights &amp; Analytics</b> — Daily stacked breakdowns, anti-binge metrics, hourly peaks, and clean streaks.</sub>
     </td>
+  <tr>
+    <td align="center" width="55%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/mac-limits-dark.png">
+        <img src="docs/images/mac-limits-light.png" alt="Shomer Limits view with shared budgets, nested sub-limits, and anti-binge pacing">
+      </picture>
+      <br><sub><b>Limits, Sub-Limits &amp; Pacing</b> — Shared daily budgets, per-site inner caps, and continuous session pacing.</sub>
+    </td>
     <td align="center" width="45%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.png">
         <img src="docs/images/phone-light.png" width="230" alt="Shomer mobile app showing paired limits and Focus controls">
       </picture>
       <br><sub><b>Phone &amp; iOS Companion</b> — Control limits, Focus, sub-limits, and Insights from iPhone (`ShomeriOS` + Live Activities) or Android PWA.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" colspan="2">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/blocked-dark.png">
-        <img src="docs/images/blocked-light.png" width="760" alt="Shomer interactive blocked page with animated padlock and cursor particle field">
-      </picture>
-      <br><sub><b>Interactive `/blocked` Page</b> — Custom vector padlock animation, responsive particle canvas, live countdown, and auto-return.</sub>
     </td>
   </tr>
 </table>
