@@ -8,33 +8,382 @@
 <link rel="icon" href="/shared/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/shared/base.css">
 <style>
-body{display:grid;place-items:center;min-height:100%;padding:24px;overflow:auto;text-align:center}
-.box{max-width:440px;display:flex;flex-direction:column;align-items:center;gap:10px}
-h1{margin:18px 0 0;font-size:28px;letter-spacing:-.02em;line-height:1.15}
-p{margin:0;color:var(--ink2);font-size:15px}
-.site{display:inline-flex;align-items:center;gap:8px;margin-top:6px;padding:6px 12px 6px 8px;border-radius:16px;background:var(--track);font-weight:600}
-.when{margin-top:14px;font-size:13px;color:var(--ink3)}
+body{display:grid;place-items:center;min-height:100%;padding:24px 20px 88px;overflow:hidden;text-align:center;position:relative}
+#particles{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.glow{position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(520px 420px at var(--cx,50%) var(--cy,42%),color-mix(in srgb,var(--ac) 13%,transparent),transparent 72%);transition:opacity .4s}
+.stage{position:relative;z-index:2;width:100%;max-width:460px;display:flex;flex-direction:column;align-items:center}
+.card-main{width:100%;padding:36px 30px 32px;border-radius:30px;display:flex;flex-direction:column;align-items:center;gap:12px;transition:transform .2s var(--ease),box-shadow .3s;box-shadow:0 24px 60px rgba(8,14,32,.22),inset 0 1px 0 rgba(255,255,255,.22)}
+.logo-btn{position:relative;display:grid;place-items:center;padding:8px 14px;border-radius:24px;cursor:pointer;background:transparent;transition:transform .28s var(--spring);-webkit-tap-highlight-color:transparent}
+.logo-btn:hover{background:transparent;transform:translateY(-2px)}
+.logo-btn:active{transform:scale(.95)}
+.logo-btn svg{filter:drop-shadow(0 14px 26px color-mix(in srgb,var(--ac) 28%,transparent))}
+h1{margin:10px 0 0;font-size:28px;font-weight:700;letter-spacing:-.025em;line-height:1.15}
+.sub{margin:0;color:var(--ink2);font-size:15px;max-width:340px}
+.site{display:inline-flex;align-items:center;gap:8px;margin-top:6px;padding:7px 14px 7px 9px;border-radius:18px;background:var(--track);font-weight:600;font-size:13.5px}
+.meta{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:6px}
+.pill-stat{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:14px;background:color-mix(in srgb,var(--ac) 10%,transparent);color:var(--ac);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.pill-stat.warn{background:color-mix(in srgb,var(--warn) 12%,transparent);color:light-dark(#b34406,#ff9a5c)}
+.when{margin-top:6px;font-size:13.5px;font-weight:600;color:var(--ink2);font-variant-numeric:tabular-nums}
+.quote{margin-top:8px;font-family:"SF Pro Rounded","Rubik","Heebo","Varela Round","Arial Rounded MT Bold",var(--font);font-size:20px;font-weight:800;color:var(--ac);letter-spacing:.01em;line-height:1.25;opacity:.96}
+
+.tuner{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:10;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:calc(100vw - 24px)}
+.tuner-pill{height:34px;padding:0 14px;border-radius:17px;font-size:12.5px;font-weight:600;color:var(--ink2);display:inline-flex;align-items:center;gap:7px}
+.tuner-pill:hover{color:var(--ink)}
+.tuner-panel{display:none;flex-direction:column;gap:10px;padding:14px 16px;border-radius:20px;min-width:min(400px,calc(100vw - 28px));text-align:left}
+.tuner-panel.open{display:flex;animation:pop .25s var(--spring)}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+.tuner-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tuner-row label{font-size:12px;font-weight:600;color:var(--ink3)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chips button{height:28px;padding:0 11px;border-radius:14px;font-size:12px;font-weight:600;background:var(--track);color:var(--ink2);transition:background .18s,color .18s}
+.chips button[aria-pressed=true]{background:var(--ac);color:#fff}
+@media(prefers-reduced-motion:reduce){.glow{display:none}}
 </style>
 </head>
 <body>
-<div class="paper" aria-hidden="true"><i style="left:-10%;top:-20%;width:50vw;height:50vw;background:var(--ac)"></i></div>
-<main class="box" id="box"></main>
+<div class="paper" aria-hidden="true"><i style="left:-12%;top:-22%;width:52vw;height:52vw;background:var(--ac)"></i><i style="right:-14%;bottom:-28%;width:46vw;height:42vw;background:light-dark(#93b4ff,#1e3468)"></i></div>
+<canvas id="particles" aria-hidden="true"></canvas>
+<div class="glow" id="glow" aria-hidden="true"></div>
+
+<main class="stage" id="stage">
+  <div class="card glass lg card-main" id="card"></div>
+</main>
+
+<div class="tuner">
+  <div class="tuner-panel glass" id="tunerPanel" role="region" aria-label="Customize lock preview">
+    <div class="tuner-row">
+      <label>Animation</label>
+      <div class="chips" id="animChips"></div>
+    </div>
+    <div class="tuner-row">
+      <label>Lock sound</label>
+      <div class="chips" id="soundChips"></div>
+    </div>
+  </div>
+  <button type="button" class="tuner-pill glass" id="tunerToggle">Customize lock</button>
+</div>
+
 <script type="module">
-import { mark, animateMark } from '/shared/logo.js';
-import { fav, esc, untilText, setIconSource } from '/shared/ui.js';
+import { mark, animateMark, click, ANIM_MODES, SOUND_PRESETS, getAnimStyle, setAnimStyle, getSoundStyle, setSoundStyle } from '/shared/logo.js';
+import { fav, esc, hm, clock, untilText, setIconSource } from '/shared/ui.js';
+
 const q = new URLSearchParams(location.search);
-const d = (q.get('d') || '').slice(0, 253), r = q.get('r') || 'always', label = (q.get('l') || d).slice(0, 60), until = Number(q.get('u')) || 0;
-// the blocked site can't be reached for its own icon, so it comes from Shomer, signed for this one site
-if (q.get('s')) setIconSource(x => `/api/icon?d=${encodeURIComponent(x)}&s=${encodeURIComponent(q.get('s'))}`);
+let payload = {};
+if (q.get('b')) {
+  try {
+    const b64 = q.get('b').replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    payload = JSON.parse(atob(pad)) || {};
+  } catch {}
+}
+const p = key => (payload[key] !== undefined && payload[key] !== null ? payload[key] : q.get(key));
+const d = String(p('d') || '').slice(0, 253);
+const r = String(p('r') || 'always');
+const label = String(p('l') || d || 'This site').slice(0, 60);
+const until = Number(p('u')) || 0;
+const usedMin = p('used') !== null ? Number(p('used')) : null;
+const allowMin = p('allow') !== null ? Number(p('allow')) : null;
+const mult = p('mult') !== null ? Number(p('mult')) : null;
+const sessMin = p('sess') !== null ? Number(p('sess')) : null;
+const sig = p('s');
+const rawOrig = String(p('orig') || '');
+const returnUrl = /^https?:\/\//i.test(rawOrig) ? rawOrig : (d && /^[a-z0-9.-]+$/i.test(d) ? `https://${d}/` : null);
+
+if (sig) setIconSource(x => `/api/icon?d=${encodeURIComponent(x)}&s=${encodeURIComponent(sig)}`);
+
 const T = {
-  limit: [`${label} is done for today`, 'You used today’s time.'],
-  focus: ['Focus is on', 'Limited sites are blocked until it ends.'],
-  quiet: ['Quiet hours', 'Limited sites are blocked until morning.'],
-  schedule: [`${label} is blocked right now`, 'It is on a schedule.'],
-  always: [`${label} is blocked`, 'You chose to block this site.'],
-}[r] || ['Blocked', ''];
-document.getElementById('box').innerHTML = `${mark(96, { animated: true, open: true, cls: 'ac' })}<h1>${esc(T[0])}</h1><p>${esc(T[1])}</p>${d ? `<span class="site">${fav(d)}${esc(d)}</span>` : ''}${until ? `<div class="when">Opens again ${untilText(until)}</div>` : ''}`;
-setTimeout(() => animateMark(document.querySelector('.mk'), true, { sound: false }), 250);
+  limit: [`${label} is done for today`, 'You used today’s time budget.'],
+  sublimit: [`${label} hit its cap`, 'This site reached its inner limit for today.'],
+  cooldown: [`Time for a short break`, `${label} is paused to break a long continuous session.`],
+  focus: ['Focus is on', 'Limited sites are blocked until your Focus session ends.'],
+  quiet: ['Quiet hours', 'Limited sites are dark until morning.'],
+  schedule: [`${label} is blocked right now`, 'It is inside a scheduled block window.'],
+  always: [`${label} is blocked`, 'This site is on the blocked list.'],
+}[r] || ['Blocked by Shomer', 'Stay intentional with your time.'];
+
+const stats = [];
+if (usedMin !== null && allowMin !== null && Number.isFinite(usedMin) && Number.isFinite(allowMin)) {
+  stats.push(`<span class="pill-stat">${hm(usedMin)} of ${hm(allowMin)} today</span>`);
+}
+if (mult && mult > 1.05) {
+  stats.push(`<span class="pill-stat warn">${mult.toFixed(1)}× session pace${sessMin ? ` · ${hm(sessMin)} straight` : ''}</span>`);
+}
+
+const card = document.getElementById('card');
+card.innerHTML = `
+  <button type="button" class="logo-btn" id="logoBtn" aria-label="Replay lock animation">${mark(134, { animated: true, open: true, cls: 'ac' })}</button>
+  <h1>${esc(T[0])}</h1>
+  <p class="sub">${esc(T[1])}</p>
+  ${d ? `<span class="site">${fav(d)}${esc(d)}</span>` : ''}
+  ${stats.length ? `<div class="meta">${stats.join('')}</div>` : ''}
+  ${until ? `<div class="when" id="whenText"></div>` : ''}
+  <div class="quote">מֹחַ שַׁלִּיט עַל הַלֵּב</div>
+`;
+
+const svg = () => document.querySelector('#logoBtn svg');
+let busy = false;
+let isLocked = false;
+
+function paintWhen() {
+  const el = document.getElementById('whenText');
+  if (!el || !until) return;
+  const left = until - Date.now();
+  el.textContent = left > 0 ? `Opens in ${clock(left)} · ${untilText(until)}` : 'Ready to reopen — refresh in a moment';
+}
+paintWhen();
+if (until) setInterval(paintWhen, 1000);
+
+// Automatically return to the blocked site/page once Focus ends or the block lifts
+if (d && sig && returnUrl) {
+  let returning = false;
+  let pollTimer = null;
+  const checkReturn = async () => {
+    if (returning) return;
+    try {
+      const res = await fetch(`/api/blocked-status?d=${encodeURIComponent(d)}&s=${encodeURIComponent(sig)}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const st = await res.json();
+      if (st && st.blocked === false && !returning) {
+        returning = true;
+        if (pollTimer) clearInterval(pollTimer);
+        const titleEl = card.querySelector('h1');
+        const subEl = card.querySelector('.sub');
+        if (titleEl) titleEl.textContent = 'Unlocked';
+        if (subEl) subEl.textContent = `Returning to ${d}…`;
+        try {
+          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            await Promise.race([
+              animateMark(svg(), false, { sound: true }),
+              new Promise(res => setTimeout(res, 420)),
+            ]);
+          }
+        } catch {}
+        location.replace(returnUrl);
+      }
+    } catch {}
+  };
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') checkReturn();
+  }, 2000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkReturn();
+  });
+  window.addEventListener('focus', checkReturn);
+  if (until > Date.now()) {
+    setTimeout(checkReturn, Math.min(2147483000, (until - Date.now()) + 300));
+  }
+}
+
+// Initial opening -> locking animation strictly once on load
+if (!window.__shomerInitDone) {
+  window.__shomerInitDone = true;
+  setTimeout(async () => {
+    if (busy) return;
+    busy = true;
+    isLocked = true;
+    await animateMark(svg(), true, { sound: false });
+    busy = false;
+  }, 240);
+}
+
+// Interactive click: unlocks then locks cleanly with chosen mechanical sound
+async function replayCycle() {
+  if (busy) return;
+  busy = true;
+  const el = svg();
+  if (isLocked) {
+    await animateMark(el, false, { sound: true });
+    await new Promise(res => setTimeout(res, 220));
+    await animateMark(el, true, { sound: true });
+    isLocked = true;
+  } else {
+    await animateMark(el, true, { sound: true });
+    isLocked = true;
+  }
+  busy = false;
+}
+const logoBtn = document.getElementById('logoBtn');
+logoBtn.addEventListener('click', replayCycle);
+logoBtn.addEventListener('pointerdown', () => {
+  card.style.transform = 'scale(0.985)';
+});
+window.addEventListener('pointerup', () => {
+  card.style.transform = '';
+});
+window.addEventListener('pointermove', (e) => {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const rx = ((e.clientY / Math.max(1, innerHeight)) - 0.5) * -3.5;
+  const ry = ((e.clientX / Math.max(1, innerWidth)) - 0.5) * 4.2;
+  card.style.transform = `perspective(950px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+});
+
+// Customizer bar for comparing animations & mechanical lock sounds
+const tunerPanel = document.getElementById('tunerPanel');
+document.getElementById('tunerToggle').addEventListener('click', () => {
+  tunerPanel.classList.toggle('open');
+});
+
+function renderTuner() {
+  const curAnim = getAnimStyle();
+  const curSound = getSoundStyle();
+  const animWrap = document.getElementById('animChips');
+  const soundWrap = document.getElementById('soundChips');
+  animWrap.innerHTML = Object.entries(ANIM_MODES)
+    .map(([k, v]) => `<button type="button" data-anim="${k}" aria-pressed="${k === curAnim}">${esc(v)}</button>`).join('');
+  soundWrap.innerHTML = Object.entries(SOUND_PRESETS)
+    .map(([k, v]) => `<button type="button" data-snd="${k}" aria-pressed="${k === curSound}">${esc(v)}</button>`).join('');
+
+  animWrap.querySelectorAll('button').forEach(b => {
+    b.onclick = () => {
+      setAnimStyle(b.dataset.anim);
+      renderTuner();
+      replayCycle();
+    };
+  });
+  soundWrap.querySelectorAll('button').forEach(b => {
+    b.onclick = () => {
+      const s = setSoundStyle(b.dataset.snd);
+      renderTuner();
+      if (s !== 'off') click(s, { unlock: false });
+    };
+  });
+}
+renderTuner();
+
+// Dense, calm ambient particle field with smooth cursor flow (no distracting rings)
+const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const canvas = document.getElementById('particles');
+const glow = document.getElementById('glow');
+const stage = document.getElementById('stage');
+
+if (!reduced && canvas) {
+  const ctx = canvas.getContext('2d');
+  let w = 0, h = 0, dpr = 1;
+  const pointer = { x: -9999, y: -9999, vx: 0, vy: 0, lastX: -9999, lastY: -9999, tx: 0, ty: 0, sx: 0, sy: 0, active: false };
+  const pts = [];
+
+  function buildField() {
+    pts.length = 0;
+    const count = Math.max(180, Math.min(340, Math.round((w * h) / 4200)));
+    for (let i = 0; i < count; i++) {
+      const depth = 0.35 + Math.random() * 0.65;
+      pts.push({
+        hx: Math.random() * w,
+        hy: Math.random() * h,
+        ox: 0,
+        oy: 0,
+        vx: 0,
+        vy: 0,
+        depth,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.45 + Math.random() * 0.55,
+        r: 0.9 + depth * 1.35,
+        baseA: 0.08 + depth * 0.24,
+        energy: 0,
+      });
+    }
+  }
+
+  function resize() {
+    const nw = window.innerWidth;
+    const nh = window.innerHeight;
+    if (nw === w && nh === h) return;
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    w = nw;
+    h = nh;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    buildField();
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  window.addEventListener('pointermove', e => {
+    if (pointer.lastX > -9000) {
+      pointer.vx = Math.max(-24, Math.min(24, (e.clientX - pointer.lastX) * 0.45));
+      pointer.vy = Math.max(-24, Math.min(24, (e.clientY - pointer.lastY) * 0.45));
+    }
+    pointer.lastX = pointer.x = e.clientX;
+    pointer.lastY = pointer.y = e.clientY;
+    pointer.active = true;
+    pointer.tx = ((e.clientX / Math.max(1, w)) - 0.5) * 8;
+    pointer.ty = ((e.clientY / Math.max(1, h)) - 0.5) * 6;
+    glow.style.setProperty('--cx', e.clientX + 'px');
+    glow.style.setProperty('--cy', e.clientY + 'px');
+  }, { passive: true });
+
+  window.addEventListener('pointerleave', () => {
+    pointer.active = false;
+    pointer.lastX = -9999;
+    pointer.lastY = -9999;
+    pointer.tx = 0;
+    pointer.ty = 0;
+  });
+
+  function step(t) {
+    ctx.clearRect(0, 0, w, h);
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    const baseRgb = dark ? '124,166,248' : '36,106,235';
+    const softRgb = dark ? '176,206,255' : '64,126,245';
+
+    pointer.sx += (pointer.tx - pointer.sx) * 0.06;
+    pointer.sy += (pointer.ty - pointer.sy) * 0.06;
+    pointer.vx *= 0.88;
+    pointer.vy *= 0.88;
+    stage.style.transform = `translate3d(${(-pointer.sx * 0.4).toFixed(2)}px, ${(-pointer.sy * 0.4).toFixed(2)}px, 0)`;
+
+    const time = t * 0.0007;
+    const radius = 165;
+    const radius2 = radius * radius;
+
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      // Silky ocean-swell harmonic drift
+      const waveX = Math.sin(time * p.speed + p.phase + p.hy * 0.004) * (5.5 * p.depth);
+      const waveY = Math.cos(time * 0.85 * p.speed + p.phase + p.hx * 0.004) * (5.5 * p.depth);
+
+      let targetEnergy = 0;
+      if (pointer.active) {
+        const px = p.hx + waveX + p.ox;
+        const py = p.hy + waveY + p.oy;
+        const dx = px - pointer.x;
+        const dy = py - pointer.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > 1 && d2 < radius2) {
+          const d = Math.sqrt(d2);
+          const falloff = Math.pow(1 - d / radius, 1.8);
+          // Smooth fluid parting + directional wake from cursor velocity
+          p.vx += ((dx / d) * falloff * 0.65 + pointer.vx * falloff * 0.085) * p.depth;
+          p.vy += ((dy / d) * falloff * 0.65 + pointer.vy * falloff * 0.085) * p.depth;
+          targetEnergy = falloff * 0.7;
+        }
+      }
+
+      // Gentle viscous damping and calm spring return
+      p.vx += -p.ox * 0.032;
+      p.vy += -p.oy * 0.032;
+      p.vx *= 0.91;
+      p.vy *= 0.91;
+      p.ox += p.vx;
+      p.oy += p.vy;
+      p.energy += (targetEnergy - p.energy) * 0.14;
+
+      const x = p.hx + waveX + p.ox;
+      const y = p.hy + waveY + p.oy;
+      const r = p.r + p.energy * 0.9;
+      const a = Math.min(0.62, p.baseA + p.energy * 0.28);
+
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${p.energy > 0.2 ? softRgb : baseRgb},${a.toFixed(3)})`;
+      ctx.fill();
+    }
+
+    requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
 </script>
 </body>
 </html>

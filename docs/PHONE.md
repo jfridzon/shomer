@@ -1,34 +1,63 @@
-# The phone app
+# Phone & Remote Companion
 
-The phone app works on iPhone and Android. It's a web app you add to the home screen, so there's nothing to install from a store and nothing to keep updated.
+Control time limits, Focus sessions, sub-limits, pacing rules, and Insights from iPhone or Android over local Wi-Fi or anywhere via an end-to-end encrypted private repository.
 
-## On the same Wi-Fi
+Choose between two companion clients:
 
-1. On the computer, open **Shomer › Phone** and turn on **Wi-Fi access**.
-2. Tap **Show pairing code** and scan it with the phone's camera.
-3. Add the page to your home screen: Safari's share button › **Add to Home Screen**, or Chrome's menu › **Install app**.
+1. **Native iOS App (`apple/`)** — SwiftUI app with Dynamic Island & Lock Screen Live Activities, Home Screen widgets, Control Center Focus toggle, and `CryptoKit` parity (`apple/README.md`).
+2. **Zero-Install Web App (`src/phone/`)** — Progressive Web App for iPhone & Android, served locally over Wi-Fi or via GitHub Pages.
 
-The phone talks straight to the computer at `http://<computer>:47322`. On Windows the installer opens that port for private networks only. On a Mac, if the firewall is on and asks about `node`, allow it.
+---
 
-## From anywhere
+## Option A · Native iOS App (iPhone + Live Activities)
 
-Away from home the phone and computer pass encrypted notes through a private GitHub repository that you own. Nothing else is involved.
+Pair your iPhone via USB or enable Finder/Xcode Wi-Fi sync, sign into Xcode > Settings > Accounts with any Apple ID (even a free personal team), and run:
 
-1. Create a **private** repository, for example `shomer-sync`. It can be empty.
-2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new):
-   - Repository access: **Only select repositories** › your sync repository
-   - Permissions: **Contents: Read and write**. Nothing else.
-3. On the computer, open **Shomer › Phone › Away from home** and enter `you/shomer-sync` and the token. Shomer checks that the repository is private and the token can write to it.
-4. Pair again (or for the first time). The code now opens the phone app from this project's website over HTTPS and carries the repository and token, so the phone can reach it from anywhere.
+```sh
+apple/scripts/install-ios.sh --force
+```
 
-How it works: the phone drops sealed commands into `inbox/`. The computer checks every 20 seconds, applies them under the same commitment rules, deletes them, and publishes its state to a `state` branch. That branch is always one commit that replaces the last, so the repository stays small. Everything is AES-256-GCM encrypted with a key derived from the pairing key.
+Optional: enable automatic 7-day free developer profile re-signing in the background every 30 minutes while on the same Wi-Fi:
 
-## Forks
+```sh
+apple/scripts/auto-renew-ios.sh on
+```
 
-The pairing code for "from anywhere" points at the phone app on GitHub Pages. If you publish your own copy, change the address in [`src/shared/site.js`](../src/shared/site.js):
+Open **Shomer › Phone** on your computer, turn on **Wi-Fi access**, reveal the QR code, and scan it inside **ShomeriOS** to pair.
+
+---
+
+## Option B · Phone Web App (iPhone & Android)
+
+1. Open **Shomer › Phone** on your computer and enable **Wi-Fi access**.
+2. Click **Show pairing code** and scan with your phone's camera.
+3. Add the page to your Home Screen from Safari's share sheet or Chrome's install menu.
+
+Over local Wi-Fi (`:47322`), your phone talks directly to your computer via IP or Bonjour `.local` hostname, signing every request with HMAC-SHA256 + timestamp + single-use nonce.
+
+---
+
+## Away from Home Sync (E2E Encrypted GitHub Relay)
+
+To control your computer away from home without third-party servers or subscriptions:
+
+1. Create a **private** GitHub repository (for example `shomer-sync`).
+2. Generate a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new):
+   - **Repository access**: *Only select repositories* -> your private sync repo.
+   - **Permissions**: **Contents: Read and write** only.
+3. In **Shomer › Phone › Away from home**, enter `you/shomer-sync` and the token (Shomer verifies the repo is private before enabling).
+4. Re-display the pairing QR code and scan once.
+
+Every command (`inbox/*.json`) and state update (`state` branch `state.json`, force-pushed as a single rolling commit) is sealed with **AES-256-GCM** using a key derived from your pairing secret. GitHub never sees plaintext limits, usage, or sites.
+
+---
+
+## Customizing for Forks
+
+If you host your own fork on GitHub Pages, update `PHONE_APP_URL` in [`src/shared/site.js`](../src/shared/site.js):
 
 ```js
 export const PHONE_APP_URL = 'https://<you>.github.io/shomer/phone/';
 ```
 
-and enable Pages for the repository (Settings › Pages › Source: GitHub Actions). The [website workflow](../.github/workflows/pages.yml) publishes the site, the demo and the phone app on every push to `main`.
+Enable **Settings › Pages › Source: GitHub Actions**. Every push to `main` deploys the landing site, interactive demo, and phone PWA via [`.github/workflows/pages.yml`](../.github/workflows/pages.yml).

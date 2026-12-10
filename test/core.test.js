@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeDomain, hostOf, matches } from '../src/core/domains.js';
+import { normalizeDomain, hostOf, matches, isShortsURL } from '../src/core/domains.js';
 import { dayKey, inWindow, nextReset, lastDays } from '../src/core/clock.js';
-import { defaultConfig, publicConfig } from '../src/core/model.js';
+import { defaultConfig, publicConfig, PACING_PRESETS } from '../src/core/model.js';
 import { validate, classify, apply, describe, CommandError } from '../src/core/commands.js';
-import { computeState, blockFor, limitsFor } from '../src/core/rules.js';
+import { computeState, blockFor, limitsFor, pacingStats } from '../src/core/rules.js';
+import { Engine } from '../src/core/engine.js';
 import { emptyUsage, addUsage, history, heat, topSites } from '../src/core/usage.js';
 import { sha256, hmacSha256, pbkdf2Sha256, deriveKey, newSecret, checkPassword, sign, canonical, unb64url, b64url } from '../src/core/crypto.js';
 import { seal, open, checkProof } from '../src/core/remote.js';
@@ -24,6 +25,9 @@ test('domains: what people type becomes a bare domain', () => {
   assert.equal(hostOf('youtube.com/watch?v=1'), 'youtube.com');
   assert.ok(matches('music.youtube.com', 'youtube.com'));
   assert.ok(!matches('notyoutube.com', 'youtube.com'));
+  assert.ok(isShortsURL('https://www.youtube.com/shorts/abc123'));
+  assert.ok(isShortsURL('www.youtube.com/shorts'));
+  assert.ok(!isShortsURL('https://www.youtube.com/watch?v=123'));
 });
 
 test('clock: the day starts at the reset hour', () => {
@@ -127,6 +131,12 @@ test('rules: focus, quiet hours and schedules', () => {
   s = computeState(c, emptyUsage(), now + 6e4);
   assert.equal(blockFor(s, 'twitch.tv').reason, 'focus');
   assert.equal(computeState(c, emptyUsage(), now + 61 * 6e4).focus, null);
+  c = apply(c, validate(c, { type: 'focus.start', until: now + 90 * 6e4 }, { now }), { now });
+  assert.equal(c.focus.end, now + 90 * 6e4);
+  assert.equal(c.focus.minutes, 90);
+  c = apply(c, validate(c, { type: 'focus.start', minutes: 0.5 }, { now: now + 95 * 6e4 }), { now: now + 95 * 6e4 });
+  assert.equal(c.focus.minutes, 0.5);
+  assert.throws(() => validate(c, { type: 'block.add', domain: 'www.youtube.com/shorts' }), CommandError);
   c = apply(c, validate(c, { type: 'quiet.set', on: true, from: '23:00', to: '07:00' }), { now });
   assert.equal(blockFor(computeState(c, emptyUsage(), at(2026, 12, 7, 23, 30)), 'twitch.tv').reason, 'quiet');
   assert.equal(blockFor(computeState(c, emptyUsage(), at(2026, 12, 8, 8)), 'twitch.tv'), null);
@@ -191,4 +201,64 @@ test('public config never carries secrets', async () => {
   assert.ok(!p.includes(c.commitment.password.key));
   assert.ok(!p.includes('github_pat_xxx'));
   assert.ok(!p.includes('"secret"'));
+});
+
+test('sublimits: inner site cap blocks that site while keeping the rest of the group open', () => {
+  let c = defaultConfig();
+  c = apply(c, validate(c, { type: 'limit.add', name: 'TT + IG', sites: ['instagram.com', 'tiktok.com'], minutes: 60, sublimits: { 'instagram.com': 20 } }));
+  const id = c.limits[0].id;
+  const u = emptyUsage();
+  const now = at(2026, 12, 9, 14, 0);
+  addUsage(u, { now, resetHour: 4, site: 'instagram.com', limitIds: [id], seconds: 20 * 60 });
+  const st = computeState(c, u, now);
+  assert.equal(st.limits[0].leftSec, 40 * 60);
+  assert.equal(st.limits[0].status, 'ok');
+  assert.equal(blockFor(st, 'www.instagram.com')?.reason, 'sublimit');
+  assert.equal(blockFor(st, 'tiktok.com'), null);
+
+  // tightening vs loosening sublimits
+  assert.equal(classify(c, validate(c, { type: 'limit.update', id, sublimits: { 'instagram.com': 15 } })), 'tighten');
+  assert.equal(classify(c, validate(c, { type: 'limit.update', id, sublimits: { 'instagram.com': 25 } })), 'loosen');
+  assert.equal(classify(c, validate(c, { type: 'limit.update', id, sublimits: {} })), 'loosen');
+  assert.throws(() => validate(c, { type: 'limit.update', id, sublimits: { 'instagram.com': 90 } }), CommandError);
+});
+
+test('pacing: continuous sessions escalate from green 1x to amber and red, then recover after a break', () => {
+  const p = { ...PACING_PRESETS.balanced }; // 15m green, 20m ramp, 2.5x max, 10m cooldown
+  assert.equal(pacingStats(p, 5 * 60).zone, 'green');
+  assert.equal(pacingStats(p, 5 * 60).multiplier, 1);
+  assert.equal(pacingStats(p, 15 * 60).zone, 'green');
+  const mid = pacingStats(p, 25 * 60);
+  assert.equal(mid.zone, 'amber');
+  assert.equal(mid.multiplier, 1.75);
+  const red = pacingStats(p, 40 * 60);
+  assert.equal(red.zone, 'red');
+  assert.equal(red.multiplier, 2.5);
+
+  let clk = at(2026, 12, 9, 12, 0);
+  const mem = { data: { config: defaultConfig(), usage: emptyUsage(), events: [] }, read(k, f) { return this.data[k] ?? (typeof f === 'function' ? f() : f); }, write(k, v) { this.data[k] = JSON.parse(JSON.stringify(v)); } };
+  const eng = new Engine({ store: mem, now: () => clk }).load();
+  eng.submit({ type: 'setup.finish', deviceName: 'Mac', limits: [{ sites: ['youtube.com'], minutes: 60, pacing: { enabled: true, graceMinutes: 1, rampMinutes: 1, maxMultiplier: 3, cooldownMinutes: 2, breakMinutes: 0 } }], blocked: [], adult: false, level: 'off' });
+  const lid = eng.config.limits[0].id;
+
+  // Classify pacing changes
+  assert.equal(classify(eng.config, validate(eng.config, { type: 'limit.update', id: lid, pacing: { enabled: false } })), 'loosen');
+  assert.equal(classify(eng.config, validate(eng.config, { type: 'limit.update', id: lid, pacing: { enabled: true, graceMinutes: 1, rampMinutes: 1, maxMultiplier: 4, cooldownMinutes: 2, breakMinutes: 0 } })), 'tighten');
+
+  // Tick 60s inside green 1x -> 60s used
+  eng.report({ url: 'https://youtube.com/watch?v=1', app: 'Safari', idle: 0, media: true });
+  for (let i = 0; i < 6; i++) { clk += 10000; eng.report({ url: 'https://youtube.com/watch?v=1', app: 'Safari', idle: 0, media: true }); eng.tick(); }
+  const afterGreen = eng.snapshot().state.limits[0].usedSec;
+  assert.ok(afterGreen >= 45 && afterGreen <= 65, `expected ~50-60s, got ${afterGreen}`);
+
+  // Tick another 90s into red 3x -> budget burns noticeably faster than wall time!
+  for (let i = 0; i < 9; i++) { clk += 10000; eng.report({ url: 'https://youtube.com/watch?v=1', app: 'Safari', idle: 0, media: true }); eng.tick(); }
+  const snapRed = eng.snapshot();
+  assert.equal(snapRed.state.limits[0].pacing.zone, 'red');
+  assert.ok(snapRed.state.limits[0].usedSec > 200, `expected accelerated burn > 200s, got ${snapRed.state.limits[0].usedSec}`);
+
+  // Leave YouTube for 2m cooldown -> session recovers back to green 1x
+  for (let i = 0; i < 12; i++) { clk += 10000; eng.report({ url: 'https://example.com', app: 'Safari', idle: 0, media: false }); eng.tick(); }
+  assert.equal(eng.snapshot().state.limits[0].pacing.zone, 'green');
+  assert.equal(eng.snapshot().state.limits[0].pacing.multiplier, 1);
 });

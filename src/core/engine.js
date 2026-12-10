@@ -3,11 +3,11 @@
 
 import { normalizeConfig, publicConfig, defaultConfig, newId } from './model.js';
 import { validate, classify, gate, describe, apply } from './commands.js';
-import { computeState, blockFor, limitsFor, blockedList } from './rules.js';
+import { computeState, blockFor, limitsFor, blockedList, pacingStats } from './rules.js';
 import { emptyUsage, addUsage, prune, history, siteHistory, heat, topSites } from './usage.js';
 import { newSecret, checkPassword } from './crypto.js';
 import { checkProof } from './remote.js';
-import { hostOf, matches } from './domains.js';
+import { hostOf, matches, isShortsURL } from './domains.js';
 import { lastDays } from './clock.js';
 
 const VERSION = '1.0.0';
@@ -25,10 +25,15 @@ export class Engine {
     this.seen = new Map();       // envelope ids from phones, to refuse replays
     this.fails = [];             // wrong password times
     this.prevStatus = new Map();
+    this.sessions = new Map();   // limitId -> { sessionSec, cooldownUntil }
     this.lastEnforced = null; this.lastEnforceAt = 0; this.lastTick = 0;
     this.usageDirty = false; this.lastUsageSave = 0;
     this.listeners = new Set();
     this.extMedia = false;      // Windows: the service checks for video playback itself
+  }
+
+  runtime() {
+    return { sessions: Object.fromEntries(this.sessions) };
   }
 
   load() {
@@ -36,7 +41,7 @@ export class Engine {
     this.usage = this.store.read('usage', emptyUsage);
     if (!this.usage.days) this.usage = emptyUsage();
     this.events = this.store.read('events', () => []);
-    const st = computeState(this.config, this.usage, this.now());
+    const st = computeState(this.config, this.usage, this.now(), this.runtime());
     for (const l of st.limits) this.prevStatus.set(l.id, l.status);
     return this;
   }
@@ -65,14 +70,25 @@ export class Engine {
     const now = this.now();
     const host = hostOf(s.url || '');
     this.sample = { url: s.url || null, host, app: String(s.app || '').slice(0, 60), idle: Number(s.idle) || 0, media: !!s.media, at: now };
-    const st = computeState(this.config, this.usage, now);
+    const st = computeState(this.config, this.usage, now, this.runtime());
     const why = this.config.setupDone ? blockFor(st, host) : null;
     if (why) {
       const last = this.events.find(e => e.kind === 'blocked' && e.host === why.domain);
       if (!last || now - last.t > 60000) this.event('blocked', why.domain, { host: why.domain, reason: why.reason });
     }
     const notes = this.notes; this.notes = [];
+    if (!why && host && this.config.blockShorts !== false && isShortsURL(s.url || '')) {
+      return { block: null, redirect: 'https://www.youtube.com/', notes };
+    }
     return { block: why, notes };
+  }
+
+  /** Read-only check for /blocked to know whether the active block has lifted (without logging visits). */
+  statusFor(domain) {
+    if (!this.config.setupDone) return { blocked: false };
+    const st = computeState(this.config, this.usage, this.now(), this.runtime());
+    const why = blockFor(st, hostOf(domain || ''));
+    return why ? { blocked: true, reason: why.reason, until: why.until || 0 } : { blocked: false };
   }
 
   // ---------- once a second or so
@@ -81,16 +97,47 @@ export class Engine {
     const dt = this.lastTick ? Math.min(10000, Math.max(0, now - this.lastTick)) / 1000 : 0;
     this.lastTick = now;
     const c = this.config;
-    let st = computeState(c, this.usage, now);
+    let st = computeState(c, this.usage, now, this.runtime());
 
     const s = this.sample;
-    if (c.setupDone && dt > 0 && s && s.host && now - s.at < SAMPLE_FRESH_MS && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia) && !blockFor(st, s.host)) {
-      const ids = limitsFor(c, s.host);
-      if (ids.length) {
-        const site = c.limits.flatMap(l => l.sites).find(d => matches(s.host, d));
-        addUsage(this.usage, { now, resetHour: c.resetHour, site, limitIds: ids, seconds: dt });
-        this.usageDirty = true;
-        st = computeState(c, this.usage, now);
+    const active = c.setupDone && dt > 0 && s && s.host && now - s.at < SAMPLE_FRESH_MS && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia) && !blockFor(st, s.host);
+    const activeIds = active ? new Set(limitsFor(c, s.host)) : new Set();
+
+    if (c.setupDone && dt > 0) {
+      for (const l of c.limits) {
+        const p = l.pacing;
+        if (!p?.enabled) { this.sessions.delete(l.id); continue; }
+        let sess = this.sessions.get(l.id);
+        if (!sess) { sess = { sessionSec: 0, cooldownUntil: null }; this.sessions.set(l.id, sess); }
+        if (sess.cooldownUntil && sess.cooldownUntil <= now) sess.cooldownUntil = null;
+        if (activeIds.has(l.id)) {
+          const stat = pacingStats(p, sess.sessionSec, sess.cooldownUntil, now);
+          const mult = stat.multiplier;
+          sess.sessionSec += dt;
+          if (p.breakMinutes > 0 && sess.sessionSec >= (p.graceMinutes + p.rampMinutes) * 60 && !sess.cooldownUntil) {
+            sess.cooldownUntil = now + p.breakMinutes * 6e4;
+            sess.sessionSec = 0;
+            this.event('cooldown', `${l.name}: ${p.breakMinutes}m break started`, { limitId: l.id });
+            this.note(`${l.name}: ${p.breakMinutes}m break after a long session`);
+          }
+          const site = l.sites.find(d => matches(s.host, d));
+          addUsage(this.usage, { now, resetHour: c.resetHour, site: null, limitIds: [l.id], seconds: dt * mult, countHour: false });
+          if (site) addUsage(this.usage, { now, resetHour: c.resetHour, site, limitIds: [], seconds: dt, countHour: true });
+          this.usageDirty = true;
+        } else {
+          const rate = (p.graceMinutes + p.rampMinutes) / Math.max(1, p.cooldownMinutes);
+          sess.sessionSec = Math.max(0, sess.sessionSec - dt * rate);
+        }
+      }
+      // Limits without pacing count normal 1x usage
+      if (activeIds.size) {
+        const plainIds = [...activeIds].filter(id => !c.limits.find(x => x.id === id)?.pacing?.enabled);
+        if (plainIds.length) {
+          const site = c.limits.filter(x => plainIds.includes(x.id)).flatMap(l => l.sites).find(d => matches(s.host, d));
+          addUsage(this.usage, { now, resetHour: c.resetHour, site, limitIds: plainIds, seconds: dt });
+          this.usageDirty = true;
+        }
+        st = computeState(c, this.usage, now, this.runtime());
       }
     }
 
@@ -107,7 +154,7 @@ export class Engine {
         this.config.pending = this.config.pending.filter(x => x.id !== p.id);
       }
       this.saveConfig();
-      st = computeState(this.config, this.usage, now);
+      st = computeState(this.config, this.usage, now, this.runtime());
     }
     if (this.config.focus && this.config.focus.end <= now) {
       this.config.focus = null; this.saveConfig(); this.event('change', 'Focus finished'); this.note('Focus is done');
@@ -125,7 +172,6 @@ export class Engine {
 
     await this.enforce(st);
     this.saveUsage();
-    // the seen-list only needs to outlive the envelope expiry
     for (const [id, ts] of this.seen) if (now - ts > 20 * 6e4) this.seen.delete(id);
     return st;
   }
@@ -137,9 +183,8 @@ export class Engine {
   }
 
   async enforce(st, force = false) {
-    const r = this.rules(st || computeState(this.config, this.usage, this.now()));
+    const r = this.rules(st || computeState(this.config, this.usage, this.now(), this.runtime()));
     const key = JSON.stringify(r), now = this.now();
-    // re-apply every minute too, which repairs a hand-edited hosts file or a deleted policy
     if (!force && key === this.lastEnforced && now - this.lastEnforceAt < 60000) return false;
     this.lastEnforced = key; this.lastEnforceAt = now;
     const res = await this.enforcer.apply(r);
@@ -161,7 +206,7 @@ export class Engine {
     const now = this.now();
     const from = opts.from || 'This computer';
     let c;
-    try { c = validate(this.config, raw); } catch (e) { return { status: 'error', error: e.message }; }
+    try { c = validate(this.config, raw, { now }); } catch (e) { return { status: 'error', error: e.message }; }
     if (opts.remote && (raw.newPassword || raw.newGuardian)) return { status: 'error', error: 'Passwords can only be set on the computer.' };
     const secrets = {};
     for (const [k, name] of [['newPassword', 'password'], ['newGuardian', 'guardian']]) {
@@ -208,7 +253,7 @@ export class Engine {
   /** Everything a screen needs, without secrets. */
   snapshot({ events = 100 } = {}) {
     const now = this.now(), c = this.config, reset = c.resetHour;
-    const st = computeState(c, this.usage, now);
+    const st = computeState(c, this.usage, now, this.runtime());
     const s = this.sample;
     const live = s && now - s.at < SAMPLE_FRESH_MS ? { host: s.host, app: s.app, limitIds: limitsFor(c, s.host), counting: !!s.host && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia) } : null;
     return {

@@ -292,3 +292,53 @@ test('GitHub relay: encrypted notes in, encrypted state out', async () => {
   assert.equal(state.results[0].status, 'applied');
   assert.equal(state.config.deviceName, 'Test Mac');
 });
+
+test('HTTP: blocked landing page serves new interactive page and agent receives sublimit/limit block', async () => {
+  const { engine, clock } = makeEngine(Date.now());
+  await engine.submit({
+    type: 'setup.finish', deviceName: 'Test Mac',
+    limits: [{ name: 'Social', sites: ['instagram.com', 'tiktok.com'], minutes: 60, sublimits: { 'instagram.com': 1 } }],
+    blocked: [], adult: false, level: 'off',
+  });
+  const token = M.crypto.randomB64(32);
+  const srv = M.api.createServers({ engine, icons: { get: async () => null }, token, src: M.paths.SRC, port: 0, lanPort: 0, log: () => {} });
+  await new Promise(r => srv.local.listen(0, '127.0.0.1', r));
+  const port = srv.local.address().port;
+  srv.stop();
+  const s2 = M.api.createServers({ engine, icons: { get: async () => null }, token, src: M.paths.SRC, port, lanPort: 0, log: () => {} });
+  await new Promise(r => s2.local.listen(port, '127.0.0.1', r));
+  try {
+    const base = `http://127.0.0.1:${port}`, auth = { Authorization: `Bearer ${token}` };
+    const page = await fetch(`${base}/blocked?d=instagram.com&r=sublimit`);
+    assert.equal(page.status, 200);
+    const body = await page.text();
+    assert.match(body, /particles/);
+    assert.match(body, /Customize lock/);
+
+    for (let i = 0; i < 65; i++) {
+      clock.t += 1000;
+      engine.report({ url: 'https://www.instagram.com/reel/1', idle: 0 });
+      await engine.tick();
+    }
+    const rIg = await json(`${base}/api/agent`, { method: 'POST', headers: auth, body: JSON.stringify({ url: 'https://instagram.com', app: 'Safari', idle: 0 }) });
+    assert.equal(rIg.body.block?.reason, 'sublimit');
+    const rTt = await json(`${base}/api/agent`, { method: 'POST', headers: auth, body: JSON.stringify({ url: 'https://tiktok.com', app: 'Safari', idle: 0 }) });
+    assert.equal(rTt.body.block, null);
+
+    // /api/blocked-status requires a valid HMAC signature and flips blocked: false once lifted
+    const sigTt = M.api.iconSig(token, 'tiktok.com');
+    const sigIg = M.api.iconSig(token, 'instagram.com');
+    const badStatus = await fetch(`${base}/api/blocked-status?d=instagram.com&s=bad`);
+    assert.equal(badStatus.status, 401);
+    const stIg = await json(`${base}/api/blocked-status?d=instagram.com&s=${encodeURIComponent(sigIg)}`);
+    assert.equal(stIg.body.blocked, true);
+    const stTt = await json(`${base}/api/blocked-status?d=tiktok.com&s=${encodeURIComponent(sigTt)}`);
+    assert.equal(stTt.body.blocked, false);
+    await engine.submit({ type: 'focus.start', minutes: 10 });
+    const stTtFocus = await json(`${base}/api/blocked-status?d=tiktok.com&s=${encodeURIComponent(sigTt)}`);
+    assert.equal(stTtFocus.body.blocked, true);
+    await engine.submit({ type: 'focus.end' });
+    const stTtAfter = await json(`${base}/api/blocked-status?d=tiktok.com&s=${encodeURIComponent(sigTt)}`);
+    assert.equal(stTtAfter.body.blocked, false);
+  } finally { s2.stop(); }
+});

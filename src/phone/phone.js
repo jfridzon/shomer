@@ -3,7 +3,7 @@
 // Loosening a rule needs the same password as on the computer, and the computer enforces the same waits.
 
 import { $, $$, esc, hm, clock, timeOf, when, untilText, daysText, DAYS, lens, toggle, ico, fav, name, setIconSource, barColor, brandColor, learnBrand } from '../shared/ui.js';
-import { mark, lockMoment } from '../shared/logo.js';
+import { mark, lockMoment, ANIM_MODES, SOUND_PRESETS, getAnimStyle, setAnimStyle, getSoundStyle, setSoundStyle, click, replayMark } from '../shared/logo.js';
 import { seal, signRead } from '../core/remote.js';
 import { relayKey, sealJSON, openJSON, GitHub } from '../core/relay.js';
 import { validate, classify } from '../core/commands.js';
@@ -147,14 +147,16 @@ const top = () => `<div class="top">${mark(24, { cls: 'ac', animated: true, open
 const sentBar = () => S.sent.map(s => `<div class="sent"><span class="spin"></span><div style="flex:1"><b>${esc(s.what)}</b><div class="k">Waiting for ${esc(cfg().deviceName)}…</div></div></div>`).join('');
 const pendBar = () => D.pending.map(p => `<div class="pend"><div style="flex:1"><b>${esc(p.summary)}</b><div class="k">Waits until ${untilText(p.applyAt)}</div></div><button class="mini" data-cancel="${p.id}">Cancel</button></div>`).join('');
 const ring = (pct, sz, w, inner = '') => { const r = sz / 2 - w / 2 - 2, C = 2 * Math.PI * r; return `<svg width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}" style="flex:none"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" fill="none" stroke="var(--track)" stroke-width="${w}"/><circle class="pring" cx="${sz / 2}" cy="${sz / 2}" r="${r}" fill="none" stroke="var(--ac)" stroke-width="${w}" stroke-linecap="${pct > 0.01 ? 'round' : 'butt'}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.max(0, Math.min(1, pct)))}" data-c="${C}" transform="rotate(-90 ${sz / 2} ${sz / 2})" style="transition:stroke-dashoffset .6s var(--ease)"/>${inner}</svg>`; };
-const left = l => l.status === 'focus' ? 'Focus' : l.status === 'quiet' ? 'Quiet hours' : !l.applies ? 'Not today' : l.status === 'off' ? 'Blocked' : hm(l.leftSec / 60) + ' left';
+const left = l => l.status === 'focus' ? 'Focus' : l.status === 'quiet' ? 'Quiet hours' : l.status === 'cooldown' ? 'Break' : !l.applies ? 'Not today' : l.status === 'off' ? 'Blocked' : hm(l.leftSec / 60) + ' left';
 
-// a limit on Today: tap it for its sites, the last 7 days and quick changes
+// a limit on Today: tap it for its sites, sub-limits, pace, last 7 days and quick changes
 function limRow(l) {
   const open = S.open === l.id, wk = (D.history[l.id] || []).slice(-7), mx = Math.max(l.minutes, ...wk, 1);
+  const subs = (l.sublimits || []).map(s => `<span class="chip ${s.status === 'off' ? 'off' : s.status === 'low' ? 'low' : 'mute'}">${fav(s.domain)}${esc(name(s.domain))} ${hm(Math.min(s.usedSec, s.allowedSec) / 60)}/${hm(s.minutes)}</span>`).join('');
+  const pace = l.pacing?.enabled ? `<span class="chip ${l.pacing.zone === 'green' ? 'mute' : 'low'}">${l.pacing.multiplier.toFixed(1)}× pace</span>` : '';
   return `<div class="card glass lcard${open ? ' open' : ''}" data-lim="${esc(l.id)}" role="button" tabindex="0" aria-expanded="${open}"><div class="lrow2">${favs(l.sites)}<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(l.name)}</b><span class="k">${left(l)}</span></div><div class="bar" style="margin-top:6px"><i style="width:${l.allowedSec ? Math.min(100, Math.round(l.usedSec / l.allowedSec * 100)) : 0}%;background:${barColor(l.status)}"></i></div></div></div>
    ${open ? `<div class="ldet"><div class="k">${hm(Math.min(l.usedSec, l.allowedSec) / 60)} of ${hm(l.allowedSec / 60)} today${l.bonus ? ` · ${l.bonus > 0 ? '+' : ''}${hm(l.bonus)} today only` : ''} · resets ${timeOf(D.state.nextReset)}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${l.sites.map(d => `<span class="chip mute">${fav(d)}${esc(name(d))}</span>`).join('')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${subs || l.sites.map(d => `<span class="chip mute">${fav(d)}${esc(name(d))}</span>`).join('')}${pace}</div>
     <div class="k" style="margin-top:12px">Last 7 days</div><div class="mini7">${wk.map((m, i) => `<div><i class="${i === 6 ? 't' : m > l.minutes ? 'o' : ''}" style="height:${Math.max(3, m / mx * 54)}px"></i><span>${hm(m)}</span><em>${DAYS[new Date(D.now - (6 - i) * 864e5).getDay()][0]}</em></div>`).join('')}</div>
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn sec" style="flex:1" data-pd="${esc(l.id)}" data-d="-15" ${l.minutes <= 15 ? 'disabled' : ''}>15 min less a day</button><button class="btn sec" style="flex:1" data-more="${esc(l.id)}">+15 min today</button></div></div>` : ''}</div>`;
 }
@@ -171,6 +173,13 @@ P.today = () => {
    : `<div class="card glass" style="text-align:center;padding:30px 16px"><b>No limits yet</b><div class="k" style="margin-top:4px">Add one in Limits.</div></div>`}
    ${f || !can('focus') ? '' : '<button class="btn pri wide" style="margin-top:6px" data-go="focus">Start Focus</button>'}${sync()}`;
 };
+const resolvePhoneUntil = hhmm => {
+  const [hh, mm] = String(hhmm || '21:00').split(':').map(Number);
+  const now = Date.now(), d = new Date(now);
+  d.setHours(Number.isFinite(hh) ? hh : 21, Number.isFinite(mm) ? mm : 0, 0, 0);
+  if (d.getTime() <= now + 60_000) d.setDate(d.getDate() + 1);
+  return d.getTime();
+};
 P.focus = () => {
   const f = D.state.focus;
   if (f) {
@@ -179,9 +188,16 @@ P.focus = () => {
      <span class="k">${lims().length} limits blocked on ${esc(cfg().deviceName)}${f.from ? ' · started on ' + esc(f.from) : ''}</span></div>
      <button class="btn sec wide" style="margin-top:12px" id="pend">${level() === 'off' ? 'End Focus' : 'End early'}</button>${sentBar()}${sync()}`;
   }
-  return `${top()}<h1>Focus</h1><p class="k" style="font-size:14px;margin:-6px 0 14px">Blocks every limited site on ${esc(cfg().deviceName)} right away.</p>
-   <div class="durs">${[[25, '25 min'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours']].map(([v, t]) => `<button data-pm="${v}" aria-pressed="${v === S.fm}">${t}</button>`).join('')}</div>
-   <div class="card glass" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center"><span class="k">Ends at</span><b>${timeOf(Date.now() + S.fm * 6e4)}</b></div>
+  const fMode = S.fmode || 'dur';
+  const fTime = S.ft || '21:00';
+  const endMs = fMode === 'until' ? resolvePhoneUntil(fTime) : Date.now() + S.fm * 6e4;
+  const durM = Math.max(1, Math.min(1440, Math.round((endMs - Date.now()) / 6e4)));
+  return `${top()}<h1>Focus</h1><p class="k" style="font-size:14px;margin:-6px 0 12px">Blocks every limited site on ${esc(cfg().deviceName)} right away.</p>
+   <div style="margin-bottom:12px">${seg('pfmode', [['dur', 'Duration'], ['until', 'Until time']], fMode, 'Focus mode')}</div>
+   ${fMode === 'dur' ? `<div class="durs">${[[25, '25 min'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours']].map(([v, t]) => `<button data-pm="${v}" aria-pressed="${v === S.fm}">${t}</button>`).join('')}</div>
+   <div class="card glass" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="k">Custom minutes</span><input id="pfcust" type="number" inputmode="decimal" min="0.05" max="1440" step="any" value="${S.fm}" style="width:90px;text-align:right;font-size:17px;font-weight:700;background:var(--track);border:0;border-radius:10px;padding:6px 10px"></div>`
+   : `<div class="card glass" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="k">Focus until</span><input id="pftime" type="time" value="${esc(fTime)}" style="font-size:17px;font-weight:700;background:var(--track);border:0;border-radius:10px;padding:6px 10px"></div>`}
+   <div class="card glass" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center"><span class="k">Ends</span><b>${untilText(endMs)} · ${hm(durM)}</b></div>
    <button class="btn pri wide" style="margin-top:12px" id="pstart">Start Focus</button>
    <p class="k" style="margin:10px 4px 0">${level() === 'off' ? 'You can end it any time.' : level() === 'firm' ? 'Ending early needs your password.' : 'Ending early needs your guardian.'}</p>${sentBar()}${sync()}`;
 };
@@ -205,15 +221,20 @@ P.insights = () => {
    <div class="k" style="margin:0 4px 6px">Where the time goes</div>
    <div class="rows glass">${SR.map(x => ({ x, a: x.h.reduce((p, q) => p + q, 0) / 7 })).sort((a, b) => b.a - a.a).map(({ x, a }, _, all) => `<div class="row">${fav(x.site)}<div class="t"><b>${esc(x.name)}</b><div class="bar" style="margin-top:6px"><i style="width:${all[0].a ? Math.round(a / all[0].a * 100) : 0}%;background:${x.color}"></i></div></div><span class="k">${hm(a)} a day</span></div>`).join('')}</div>${sync()}`;
 };
-P.settings = () => `${top()}<h1>Settings</h1>
+P.settings = () => {
+  const anim = getAnimStyle(), snd = getSoundStyle();
+  return `${top()}<h1>Settings</h1>
   <div class="card glass" style="display:flex;align-items:center;gap:14px;margin-bottom:12px">${mark(40, { cls: 'ac', animated: true, open: level() === 'off' })}<div><b>${M() ? esc(M().title) : `${LEVEL[level()]} commitment`}</b><div class="k">${M() ? esc(M().detail) : `${level() === 'off' ? 'Changes apply right away' : level() === 'firm' ? 'Loosening needs your password, then waits 15 minutes' : "Loosening needs your guardian's password, then waits 24 hours"}. Set on the computer.`}</div></div></div>
   <div class="rows glass" style="margin-bottom:12px">
    <div class="row"><div class="t"><b>Adult filter</b><span>On ${esc(cfg().deviceName)}</span></div>${can('adult') ? toggle('padult', cfg().adult.on, 'Adult filter') : `<span class="k">${cfg().adult.on ? 'Always on' : 'Off'}</span>`}</div>
+   <div class="row"><div class="t"><b>Lock animation</b><span>Shackle open and close style</span></div><select class="plain" id="panim">${Object.entries(ANIM_MODES).map(([k, v]) => `<option value="${k}" ${k === anim ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
+   <div class="row"><div class="t"><b>Lock sound</b><span>Mechanical click preset</span></div><select class="plain" id="psnd">${Object.entries(SOUND_PRESETS).map(([k, v]) => `<option value="${k}" ${k === snd ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
    <div class="row"><div class="t"><b>This phone's name</b><span>What the computer shows</span></div><div class="input" style="width:150px;min-height:36px"><input id="pname" value="${esc(phoneName())}" maxlength="40" style="font-size:15px"></div></div>
    <div class="row"><div class="t"><b>Connected through</b><span>${link.via === 'demo' ? 'Demo' : [link.lan && 'Same Wi-Fi', link.gh && 'GitHub'].filter(Boolean).join(' and ')}</span></div></div>
   </div>
   ${link.via === 'demo' ? '<a class="btn sec wide" href="./">Leave the demo</a>' : '<button class="btn danger wide" id="unpair">Unpair this phone</button>'}
   <p class="k" style="margin:12px 4px 0">Shomer on the phone is a web app on your home screen, the same on iPhone and Android. Free and open source.</p>${sync()}`;
+};
 
 // ---------- render
 function render() {
@@ -227,12 +248,26 @@ function render() {
   $$('[data-more]', pv).forEach(b => b.onclick = () => act({ type: 'limit.extend', id: b.dataset.more, minutes: 15 }, '15 more minutes today'));
   $$('[data-pd]', pv).forEach(b => b.onclick = () => { const l = cfg().limits.find(x => x.id === b.dataset.pd); act({ type: 'limit.update', id: l.id, minutes: Math.max(15, l.minutes + +b.dataset.d) }, `${l.name}: ${hm(Math.max(15, l.minutes + +b.dataset.d))} a day`); });
   const on = (id, f) => { const el = $('#' + id, pv); if (el) el.onclick = f; };
-  on('pstart', () => act({ type: 'focus.start', minutes: S.fm }, 'Focus started'));
+  const pfmode = $('#pfmode', pv); if (pfmode) { lens(pfmode, $('[aria-pressed=true]', pfmode), 3); $$('button', pfmode).forEach(b => b.onclick = () => { S.fmode = b.dataset.v; render(); }); }
+  const pfc = $('#pfcust', pv); if (pfc) pfc.onchange = () => { const v = Number(pfc.value); if (Number.isFinite(v) && v >= 0.05 && v <= 1440) { S.fm = Math.round(v * 100) / 100; render(); } };
+  const pft = $('#pftime', pv); if (pft) pft.onchange = () => { if (pft.value) { S.ft = pft.value; render(); } };
+  on('pstart', () => {
+    if ((S.fmode || 'dur') === 'until') {
+      const u = resolvePhoneUntil(S.ft || '21:00');
+      const m = Math.max(0.05, Math.min(1440, Math.round(((u - Date.now()) / 6e4) * 100) / 100));
+      act({ type: 'focus.start', minutes: m, until: u }, 'Focus started');
+    } else {
+      act({ type: 'focus.start', minutes: Math.max(0.05, Math.min(1440, S.fm)) }, 'Focus started');
+    }
+  });
   on('pend', () => act({ type: 'focus.end' }, 'Focus ended'));
   on('padd', addLimit);
   on('pblock', blockSite);
   on('unpair', () => { if (!confirm(`Unpair from ${cfg().deviceName}? Pair again by scanning the code on the computer.`)) return; localStorage.removeItem(PAIR_KEY); location.replace('./'); });
   const pa = $('#padult', pv); if (pa) pa.onclick = () => { const v = pa.getAttribute('aria-checked') !== 'true'; pa.setAttribute('aria-checked', v); act({ type: 'adult.set', on: v }, v ? 'Adult filter on' : 'Adult filter off'); };
+  const pm = $('.mk', pv); if (pm) { pm.style.cursor = 'pointer'; pm.onclick = () => replayMark(pm, { openFirst: true }); }
+  const pan = $('#panim', pv); if (pan) pan.onchange = () => { setAnimStyle(pan.value); if (pm) replayMark(pm, { openFirst: true, style: pan.value }); toast('Animation updated'); };
+  const pss = $('#psnd', pv); if (pss) pss.onchange = () => { setSoundStyle(pss.value); click(pss.value); toast('Sound updated'); };
   const pn = $('#pname', pv); if (pn) pn.onchange = () => { localStorage.setItem(NAME_KEY, pn.value.trim().slice(0, 40) || phoneName()); toast('Saved'); };
 }
 function go(t) { S.tab = t; paintTabs(); render(); pv.scrollTop = 0; }

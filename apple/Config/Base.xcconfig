@@ -1,0 +1,12 @@
+// Identifiers for Shomer Apple apps.
+// Free Apple accounts need unique bundle IDs, so forks should override SHOMER_ID_PREFIX in Config/Local.xcconfig.
+SHOMER_ID_PREFIX = io.github.jfridzon
+SHOMER_IOS_BUNDLE_ID = $(SHOMER_ID_PREFIX).shomer
+SHOMER_APP_GROUP = group.$(SHOMER_ID_PREFIX).shomer
+
+// macOS app keeps app.shomer.Shomer so Automation permissions & app-link continue seamlessly.
+SHOMER_MAC_BUNDLE_ID = app.shomer.Shomer
+
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

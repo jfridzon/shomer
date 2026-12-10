@@ -123,20 +123,21 @@ export function fav(d, cls = 'fav') {
 }
 /** One color rule for limit bars everywhere: blue while there is time, orange when low, grey when closed. */
 export const barColor = status => status === 'ok' || status === 'free' ? 'var(--ac)' : status === 'low' ? 'var(--warn)' : 'var(--ink3)';
-// ---------- a site's own color, for charts: known brands by hand, others read from the site's icon once
+// ---------- a site's own color, for charts: crisp, airy light pastels (not grey, not neon)
 const BRAND = {
-  'youtube.com': '#FF2D2D', 'tiktok.com': '#25F4EE', 'instagram.com': '#E1306C', 'reddit.com': '#FF4500', 'x.com': '#A3ADB8',
-  'twitter.com': '#1D9BF0', 'facebook.com': '#1877F2', 'netflix.com': '#E50914', 'hulu.com': '#1CE783', 'twitch.tv': '#9146FF',
-  'pinterest.com': '#E60023', 'amazon.com': '#FF9900', 'linkedin.com': '#0A66C2', 'discord.com': '#5865F2', 'spotify.com': '#1DB954',
-  'espn.com': '#E4002B', 'disneyplus.com': '#3D6BFF', 'roblox.com': '#E2231A', 'chess.com': '#81B64C', 'snapchat.com': '#FFFC00',
-  'whatsapp.com': '#25D366', 'primevideo.com': '#1A98FF', 'max.com': '#2F5BFF', 'ebay.com': '#E53238', 'cnn.com': '#CC0000',
+  'youtube.com': '#FF8FA3', 'tiktok.com': '#6EDCD9', 'instagram.com': '#C4A5FF', 'reddit.com': '#FFAD7A', 'x.com': '#90B4FA',
+  'twitter.com': '#7CC4FA', 'facebook.com': '#7DA8F8', 'netflix.com': '#FA9198', 'hulu.com': '#7BE3B5', 'twitch.tv': '#B5A0FF',
+  'pinterest.com': '#F794AD', 'amazon.com': '#FFC278', 'linkedin.com': '#7FB5F0', 'discord.com': '#9BA6FF', 'spotify.com': '#7CE0A6',
+  'espn.com': '#FF9898', 'disneyplus.com': '#82AAFF', 'roblox.com': '#FF9AA8', 'chess.com': '#8FE09A', 'snapchat.com': '#FCE47F',
+  'whatsapp.com': '#7BE3AC', 'primevideo.com': '#7BC8FA', 'max.com': '#8AAEFF', 'ebay.com': '#FF9E94', 'cnn.com': '#FA959E',
 };
-const FALLBACK = ['#3B6CF6', '#8B5CF6', '#14B8A6', '#F59E0B', '#EC6B4D', '#22A06B', '#64748B', '#0EA5E9'];
+const FALLBACK = ['#7DA8F8', '#6EDCD9', '#C4A5FF', '#7BE3B5', '#FFAD7A', '#FF8FA3', '#9BA6FF', '#7CC4FA'];
 const learned = (() => { try { return JSON.parse(localStorage.getItem('shomer.brand') || '{}'); } catch { return {}; } })();
 const hashOf = d => [...d].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-/** The color a chart uses for a site. Unknown sites get a steady fallback until their icon has been read. */
+const pastelize = (r, g, b) => '#' + [r, g, b].map(v => Math.round(v * 0.56 + 255 * 0.44).toString(16).padStart(2, '0')).join('');
+/** The color a chart uses for a site. Unknown sites get a steady light pastel fallback until read. */
 export function brandColor(d) { return BRAND[d] || learned[d] || FALLBACK[hashOf(d) % FALLBACK.length]; }
-/** Read the most common vivid color of a site's icon (only possible for icons served from this page's own origin). */
+/** Read the most common vivid color of a site's icon and lift it into a clean light pastel. */
 export function learnBrand(d, done) {
   if (BRAND[d] || learned[d]) return;
   const u = iconURL(d); if (!u || /^https?:\/\//.test(u) && new URL(u, location.href).origin !== location.origin) return;
@@ -155,7 +156,7 @@ export function learnBrand(d, done) {
       }
       const top = [...bins.values()].sort((a, b) => b.n - a.n)[0];
       if (!top) return;
-      const hex = '#' + [top.r, top.g, top.b].map(v => Math.round(v / top.n).toString(16).padStart(2, '0')).join('');
+      const hex = pastelize(top.r / top.n, top.g / top.n, top.b / top.n);
       learned[d] = hex; localStorage.setItem('shomer.brand', JSON.stringify(learned)); done?.();
     } catch {}
   };

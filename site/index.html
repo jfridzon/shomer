@@ -48,36 +48,36 @@
 
   <section id="features" class="features">
     <article class="feat main reveal">
-      <h2>Time limits</h2>
-      <p>Give a site a daily budget. Time counts only while you're on it. When it's used up, the site closes until tomorrow.</p>
+      <h2>Time limits &amp; pacing</h2>
+      <p>Set shared daily budgets, carve out per-site sub-limits, and enable continuous session pacing that slows down endless binges.</p>
     </article>
     <article class="feat main reveal">
-      <h2>Blocking</h2>
-      <p>Block a site all day or on a schedule, in every browser. Focus blocks everything you limit, right now.</p>
+      <h2>Blocking &amp; Focus</h2>
+      <p>Block domains or specific paths (like YouTube Shorts) on a schedule or lock in Focus until a set time with automatic tab return.</p>
     </article>
     <article class="feat main reveal">
       <h2>Adult filter</h2>
-      <p>One switch: family DNS, SafeSearch and YouTube Restricted Mode in Chrome, Edge, Brave, Arc and Firefox.</p>
+      <p>One switch enforces family DNS, SafeSearch, and YouTube Restricted Mode across Chrome, Edge, Brave, Arc, Dia, Vivaldi, Opera, and Firefox.</p>
     </article>
     <article class="feat reveal">
-      <h3>Commitment</h3>
-      <p>Choose how hard it is to undo. Right away, after a password and 15 minutes, or only with a guardian after 24 hours.</p>
+      <h3>Commitment gates</h3>
+      <p>Tightening is instant. Loosening waits 15 minutes with a password or 24 hours with a guardian, enforced even across uninstallers.</p>
     </article>
     <article class="feat reveal">
       <h3>No extension</h3>
-      <p>Shomer works below the browser, with the hosts file and the same policies companies use. There's no extension to switch off.</p>
+      <p>Shomer enforces below the browser via the hosts file and native system policies—never a toggleable extension.</p>
     </article>
     <article class="feat reveal">
-      <h3>Private</h3>
-      <p>Everything runs on your computer. No account, no server, no tracking.</p>
+      <h3>Private by design</h3>
+      <p>Zero telemetry, accounts, or servers. Everything stays on your devices with byte-compatible AES-256-GCM relay sync.</p>
     </article>
   </section>
 
   <section id="phone" class="phone reveal">
     <div class="copy">
-      <h2>Your phone, in sync</h2>
-      <p>Pair with a QR code. See time left, start Focus and change limits from an iPhone or Android phone.</p>
-      <p>On the same Wi-Fi it talks to the computer directly. Away from home it goes through a private GitHub repository you own, encrypted with a key only your devices have.</p>
+      <h2>Native on Mac &amp; iPhone</h2>
+      <p>Pair with a QR code to control limits, launch Focus sessions, track Insights, and watch Live Activities count down on iPhone—or install the Phone Web App on Android.</p>
+      <p>On the same Wi-Fi, devices talk directly with HMAC-SHA256 signatures. Away from home, updates pass end-to-end encrypted through your own private GitHub repository.</p>
       <a class="btn sec lg" href="phone/?demo">Open the phone demo</a>
     </div>
     <div class="handset glass"><iframe src="phone/?demo" title="Shomer phone demo" loading="lazy"></iframe></div>
@@ -85,29 +85,29 @@
 
   <section id="install" class="install">
     <h2 class="reveal">Install</h2>
-    <p class="lede reveal">Shomer needs <a href="https://nodejs.org">Node.js 22</a> or newer. It's free, with no subscription.</p>
+    <p class="lede reveal">Requires <a href="https://nodejs.org">Node.js 22</a> or newer. Free and open source under the MIT license.</p>
     <div class="cols">
       <div class="card glass reveal">
         <h3>Mac</h3>
-        <p class="k">macOS 13 or newer, in Terminal.</p>
+        <p class="k">macOS 13 or newer (14+ for native SwiftUI app).</p>
         <pre><code>git clone https://github.com/jfridzon/shomer.git
 cd shomer
 sudo sh scripts/install-mac.sh</code></pre>
-        <p class="k">For the app window, install Apple's command line tools first: <code>xcode-select --install</code></p>
+        <p class="k">Builds the native SwiftUI <code>Shomer.app</code> when Xcode is installed, or falls back to Command Line Tools (<code>xcode-select --install</code>).</p>
       </div>
       <div class="card glass reveal">
         <h3>Windows</h3>
-        <p class="k">Windows 10 or 11, in PowerShell as administrator.</p>
+        <p class="k">Windows 10 or 11, in PowerShell as Administrator.</p>
         <pre><code>git clone https://github.com/jfridzon/shomer.git
 cd shomer
 powershell -ExecutionPolicy Bypass `
   -File scripts\install-windows.ps1</code></pre>
-        <p class="k">Shomer appears in the Start menu and in Settings › Apps.</p>
+        <p class="k">Compiles <code>Shomer.exe</code> with Windows' built-in C# compiler and registers in Settings › Apps.</p>
       </div>
       <div class="card glass reveal wide">
-        <h3>Phone</h3>
-        <p class="k">iPhone or Android.</p>
-        <p>On the computer, open Shomer › Phone and scan the code. Add it to your home screen from the browser's share menu.</p>
+        <h3>iPhone &amp; Android</h3>
+        <p class="k">Native iOS Live Activities or Zero-Install Phone App.</p>
+        <p>Run <code>apple/scripts/install-ios.sh --force</code> for the native SwiftUI + WidgetKit iOS app, or open <strong>Shomer › Phone</strong> and scan the pairing QR code to add the PWA to your home screen.</p>
       </div>
     </div>
   </section>

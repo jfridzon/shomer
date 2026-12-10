@@ -4,3 +4,8 @@ _site/
 dist/
 *.tmp
 .dev/
+.DS_Store
+apple/Config/Local.xcconfig
+apple/.renew/
+apple/build/
+

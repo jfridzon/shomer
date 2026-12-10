@@ -1,6 +1,6 @@
 /* Shomer: shared look for the desktop app, the phone app and the block page.
    One blue accent, neutral glass, orange only for "running low". System fonts. */
-:root{color-scheme:light dark;--ac:#1F5BFF;--warn:#E8590C;--ok:#16A34A;--bad:#D92D20;
+:root{color-scheme:light dark;--ac:#246AEB;--warn:#E8590C;--ok:#16A34A;--bad:#D92D20;
 --bg:light-dark(#eef1f7,#0e1118);--surface:light-dark(rgba(248,249,252,.8),rgba(26,28,34,.82));
 --card:light-dark(rgba(255,255,255,.66),rgba(255,255,255,.06));--card2:light-dark(rgba(255,255,255,.9),rgba(255,255,255,.11));
 --edge:light-dark(rgba(255,255,255,.9),rgba(255,255,255,.13));--sep:light-dark(rgba(15,20,35,.08),rgba(255,255,255,.09));

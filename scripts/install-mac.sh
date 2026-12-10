@@ -83,12 +83,19 @@ exec "\$(cat $CODE/node-path)" $CODE/bin/shomer.js "\$@"
 EOF
 chmod 755 /usr/local/bin/shomer
 
-# ---- the app (window, menu bar item, browser helper)
+# ---- the app (native SwiftUI window, menu bar item, browser helper)
 BUILT=""
-if command -v swiftc >/dev/null 2>&1 && swiftc --version >/dev/null 2>&1; then
+if [ -d apple/Shomer.xcodeproj ] && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -version >/dev/null 2>&1; then
+  say "Building native SwiftUI Shomer.app"
+  if sudo -u "$USER_NAME" sh apple/scripts/build-mac.sh >/dev/null 2>&1 || sh apple/scripts/build-mac.sh >/dev/null 2>&1; then
+    BUILT="$REPO/dist/Shomer.app"
+  fi
+fi
+if [ -z "$BUILT" ] && command -v swiftc >/dev/null 2>&1 && swiftc --version >/dev/null 2>&1; then
   say "Building Shomer.app"
   if sudo -u "$USER_NAME" sh mac/build.sh >/dev/null 2>&1 || sh mac/build.sh >/dev/null; then BUILT="$REPO/dist/Shomer.app"; fi
-elif [ -d dist/Shomer.app ]; then BUILT="$REPO/dist/Shomer.app"
+elif [ -z "$BUILT" ] && [ -d dist/Shomer.app ]; then
+  BUILT="$REPO/dist/Shomer.app"
 fi
 if [ -n "$BUILT" ]; then
   rm -rf "$APP"

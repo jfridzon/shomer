@@ -1,8 +1,8 @@
 // Every change to the rules is a command. Commands are checked, sorted into "tightens" or "loosens",
 // and applied by a pure function, so the computer, the phone and the tests all agree on what a change does.
 
-import { ALL_DAYS, LEVELS, LEVEL_ORDER, newId } from './model.js';
-import { normalizeDomain, siteName } from './domains.js';
+import { ALL_DAYS, LEVELS, LEVEL_ORDER, newId, normalizePacing, defaultPacing } from './model.js';
+import { normalizeDomain, siteName, isShortsURL } from './domains.js';
 import { dayKey, parseHM, fmtHM } from './clock.js';
 
 export class CommandError extends Error {}
@@ -33,6 +33,27 @@ function sites(v) {
   if (out.length > 50) fail('Up to 50 sites per limit.');
   return out;
 }
+function sublimitsOf(raw, validSites, limitMinutes) {
+  if (raw == null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) fail('Invalid sub-limits.');
+  const set = new Set(validSites);
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const d = normalizeDomain(k);
+    if (!d || !set.has(d)) fail(`${k} is not part of this limit.`);
+    const m = Math.round(Number(v));
+    if (!Number.isFinite(m) || m < 1 || m > limitMinutes) fail(`Sub-limit for ${d} must be between 1 and ${limitMinutes} minutes.`);
+    out[d] = m;
+  }
+  return out;
+}
+function pacingOf(raw) {
+  if (raw == null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) fail('Invalid session pacing.');
+  const p = normalizePacing(raw);
+  if (p.enabled && p.maxMultiplier <= 1 && p.breakMinutes === 0) fail('Set a pace multiplier above 1.0x or enable a break.');
+  return p;
+}
 function windowOf(w) {
   if (w == null) return null;
   if (parseHM(w.from) == null || parseHM(w.to) == null) fail('Times look like 9:00 or 17:30.');
@@ -44,13 +65,16 @@ function name(v, fallback) {
 }
 
 /** Check a command and return a cleaned copy. Throws CommandError with a message a person can read. */
-export function validate(config, cmd) {
+export function validate(config, cmd, opts = {}) {
+  const refNow = opts.now ?? Date.now();
   if (!cmd || typeof cmd.type !== 'string') fail('Unknown change.');
   const c = { type: cmd.type };
   switch (cmd.type) {
     case 'limit.add': {
       c.sites = sites(cmd.sites); c.minutes = minutes(cmd.minutes); c.days = days(cmd.days);
       c.name = name(cmd.name, siteName(c.sites[0]));
+      if (cmd.sublimits !== undefined) c.sublimits = sublimitsOf(cmd.sublimits, c.sites, c.minutes);
+      if (cmd.pacing !== undefined) c.pacing = pacingOf(cmd.pacing);
       if (config.limits.length >= 100) fail('Up to 100 limits.');
       break;
     }
@@ -61,11 +85,16 @@ export function validate(config, cmd) {
       if (cmd.sites !== undefined) c.sites = sites(cmd.sites);
       if (cmd.minutes !== undefined) c.minutes = minutes(cmd.minutes);
       if (cmd.days !== undefined) c.days = days(cmd.days);
+      const nextSites = c.sites ?? l.sites;
+      const nextMins = c.minutes ?? l.minutes;
+      if (cmd.sublimits !== undefined) c.sublimits = sublimitsOf(cmd.sublimits, nextSites, nextMins);
+      if (cmd.pacing !== undefined) c.pacing = pacingOf(cmd.pacing);
       break;
     }
     case 'limit.remove': c.id = (byId(config.limits, cmd.id) || fail('That limit no longer exists.')).id; break;
     case 'limit.extend': c.id = (byId(config.limits, cmd.id) || fail('That limit no longer exists.')).id; c.minutes = minutes(cmd.minutes, 1, 240); break;
     case 'block.add': {
+      if (isShortsURL(cmd.domain)) fail('YouTube Shorts are redirected automatically without blocking all of youtube.com.');
       c.domain = normalizeDomain(cmd.domain) || fail(`"${String(cmd.domain ?? '').slice(0, 60)}" is not a website.`);
       if (config.blocked.some(b => b.domain === c.domain)) fail(`${c.domain} is already on the list.`);
       c.window = windowOf(cmd.window);
@@ -87,12 +116,25 @@ export function validate(config, cmd) {
     }
     case 'adult.set': c.on = !!cmd.on; break;
     case 'private.set': c.on = !!cmd.on; break;
-    case 'focus.start': c.minutes = minutes(cmd.minutes, 5, 12 * 60); break;
+    case 'focus.start': {
+      if (cmd.until !== undefined && cmd.until !== null) {
+        const u = Math.round(Number(cmd.until));
+        if (!Number.isFinite(u) || u <= refNow + 30_000 || u > refNow + 24 * 3600e3) {
+          fail('Pick a time within the next 24 hours.');
+        }
+        c.until = u;
+        c.minutes = Math.max(1, Math.min(24 * 60, Math.round((u - refNow) / 6e4)));
+      } else {
+        const n = Number(cmd.minutes);
+        if (!Number.isFinite(n) || n < 0.05 || n > 24 * 60) fail('Pick between 3 seconds and 24 hours.');
+        c.minutes = Math.round(n * 100) / 100;
+      }
+      break;
+    }
     case 'focus.end': if (!config.focus) fail('Focus is not on.'); break;
     case 'commit.set': {
       if (!LEVELS[cmd.level]) fail('Unknown commitment level.');
       c.level = cmd.level;
-      // secrets arrive already derived by the service (see engine.js); plain passwords never get stored
       if (cmd.level === 'firm' && !config.commitment.password && !cmd.newPassword) fail('Choose a password first.');
       if (cmd.level === 'locked' && !config.commitment.guardian && !cmd.newGuardian) fail('Your guardian needs to choose a password first.');
       if (cmd.newPassword) c.newPassword = true;
@@ -112,7 +154,17 @@ export function validate(config, cmd) {
     case 'setup.finish': {
       if (config.setupDone) fail('Setup is already done.');
       c.deviceName = name(cmd.deviceName, config.deviceName);
-      c.limits = (cmd.limits || []).map(l => ({ name: name(l.name, siteName(sites(l.sites)[0])), sites: sites(l.sites), minutes: minutes(l.minutes), days: days(l.days) }));
+      c.limits = (cmd.limits || []).map(l => {
+        const ls = sites(l.sites), lm = minutes(l.minutes);
+        return {
+          name: name(l.name, siteName(ls[0])),
+          sites: ls,
+          minutes: lm,
+          days: days(l.days),
+          sublimits: l.sublimits ? sublimitsOf(l.sublimits, ls, lm) : {},
+          pacing: l.pacing ? pacingOf(l.pacing) : defaultPacing(),
+        };
+      });
       c.blocked = [...new Set((cmd.blocked || []).map(d => normalizeDomain(d) || fail(`"${d}" is not a website.`)))];
       c.adult = !!cmd.adult;
       c.level = LEVELS[cmd.level] ? cmd.level : 'off';
@@ -141,6 +193,36 @@ export function validate(config, cmd) {
   return c;
 }
 
+export function classifySublimits(oldSub = {}, newSub = {}) {
+  let loosen = false, tighten = false;
+  for (const [d, oldM] of Object.entries(oldSub)) {
+    const nextM = newSub[d];
+    if (nextM === undefined || nextM > oldM) loosen = true;
+    else if (nextM < oldM) tighten = true;
+  }
+  for (const d of Object.keys(newSub)) {
+    if (oldSub[d] === undefined) tighten = true;
+  }
+  return { loosen, tighten };
+}
+
+export function classifyPacing(oldP = defaultPacing(), newP = defaultPacing()) {
+  if (!oldP.enabled && !newP.enabled) return { loosen: false, tighten: false };
+  if (!oldP.enabled && newP.enabled) return { loosen: false, tighten: true };
+  if (oldP.enabled && !newP.enabled) return { loosen: true, tighten: false };
+  const loosen = newP.graceMinutes > oldP.graceMinutes
+    || newP.rampMinutes > oldP.rampMinutes
+    || newP.maxMultiplier < oldP.maxMultiplier
+    || newP.cooldownMinutes < oldP.cooldownMinutes
+    || newP.breakMinutes < oldP.breakMinutes;
+  const tighten = newP.graceMinutes < oldP.graceMinutes
+    || newP.rampMinutes < oldP.rampMinutes
+    || newP.maxMultiplier > oldP.maxMultiplier
+    || newP.cooldownMinutes > oldP.cooldownMinutes
+    || newP.breakMinutes > oldP.breakMinutes;
+  return { loosen, tighten };
+}
+
 /** 'tighten' needs nothing; 'loosen' goes through the commitment rules; 'neutral' neither. */
 export function classify(config, c) {
   switch (c.type) {
@@ -151,10 +233,12 @@ export function classify(config, c) {
       const more = c.minutes !== undefined && c.minutes > l.minutes;
       const lostSite = c.sites !== undefined && l.sites.some(s => !c.sites.includes(s));
       const lostDay = c.days !== undefined && l.days.some(d => !c.days.includes(d));
-      if (more || lostSite || lostDay) return 'loosen';
+      const subC = c.sublimits !== undefined ? classifySublimits(l.sublimits || {}, c.sublimits) : { loosen: false, tighten: false };
+      const pacC = c.pacing !== undefined ? classifyPacing(l.pacing || defaultPacing(), c.pacing) : { loosen: false, tighten: false };
+      if (more || lostSite || lostDay || subC.loosen || pacC.loosen) return 'loosen';
       const less = c.minutes !== undefined && c.minutes < l.minutes;
       const gained = (c.sites && c.sites.some(s => !l.sites.includes(s))) || (c.days && c.days.some(d => !l.days.includes(d)));
-      return less || gained ? 'tighten' : 'neutral';
+      return less || gained || subC.tighten || pacC.tighten ? 'tighten' : 'neutral';
     }
     case 'block.update': {
       const b = byId(config.blocked, c.id);
@@ -196,7 +280,12 @@ export function describe(config, c) {
   const l = c.id && byId(config.limits, c.id), b = c.id && byId(config.blocked, c.id);
   switch (c.type) {
     case 'limit.add': return `Limit ${c.name} to ${hm(c.minutes)} a day`;
-    case 'limit.update': return c.minutes !== undefined && l && c.minutes !== l.minutes ? `${l.name}: ${hm(l.minutes)} → ${hm(c.minutes)} a day` : `Edit ${l ? l.name : 'a limit'}`;
+    case 'limit.update': {
+      if (c.minutes !== undefined && l && c.minutes !== l.minutes) return `${l.name}: ${hm(l.minutes)} → ${hm(c.minutes)} a day`;
+      if (c.sublimits !== undefined && l) return `Update sub-limits for ${l.name}`;
+      if (c.pacing !== undefined && l) return `${c.pacing.enabled ? 'Update' : 'Turn off'} session pace for ${l.name}`;
+      return `Edit ${l ? l.name : 'a limit'}`;
+    }
     case 'limit.remove': return `Remove the ${l ? l.name : ''} limit`;
     case 'limit.extend': return `Give ${l ? l.name : 'a limit'} ${hm(c.minutes)} more today`;
     case 'block.add': return `Block ${c.domain}${c.window ? ' on a schedule' : ''}`;
@@ -227,8 +316,30 @@ export function apply(config, c, ctx = {}) {
   const n = clone(config);
   const L = c.id && byId(n.limits, c.id), B = c.id && byId(n.blocked, c.id);
   switch (c.type) {
-    case 'limit.add': n.limits.push({ id: newId('l'), name: c.name, sites: c.sites, minutes: c.minutes, days: c.days }); break;
-    case 'limit.update': for (const k of ['name', 'sites', 'minutes', 'days']) if (c[k] !== undefined) L[k] = c[k]; break;
+    case 'limit.add':
+      n.limits.push({
+        id: newId('l'),
+        name: c.name,
+        sites: c.sites,
+        minutes: c.minutes,
+        days: c.days,
+        sublimits: c.sublimits || {},
+        pacing: c.pacing || defaultPacing(),
+      });
+      break;
+    case 'limit.update': {
+      for (const k of ['name', 'sites', 'minutes', 'days']) if (c[k] !== undefined) L[k] = c[k];
+      if (c.sublimits !== undefined) L.sublimits = c.sublimits;
+      if (c.pacing !== undefined) L.pacing = c.pacing;
+      // Keep existing sublimits consistent if sites or minutes shrank
+      const siteSet = new Set(L.sites);
+      const nextSub = {};
+      for (const [d, m] of Object.entries(L.sublimits || {})) {
+        if (siteSet.has(d)) nextSub[d] = Math.min(L.minutes, m);
+      }
+      L.sublimits = nextSub;
+      break;
+    }
     case 'limit.remove': n.limits = n.limits.filter(x => x.id !== c.id); n.bonus = n.bonus.filter(x => x.limitId !== c.id); break;
     case 'limit.extend': n.bonus.push({ day: dayKey(now, n.resetHour), limitId: c.id, minutes: c.minutes }); break;
     case 'block.add': n.blocked.push({ id: newId('b'), domain: c.domain, on: true, window: c.window }); break;
@@ -238,8 +349,9 @@ export function apply(config, c, ctx = {}) {
     case 'adult.set': n.adult.on = c.on; break;
     case 'private.set': n.privateWindows = c.on; break;
     case 'focus.start': {
-      const end = now + c.minutes * 6e4;
-      if (!n.focus || n.focus.end < end) n.focus = { start: now, end, minutes: c.minutes, from: ctx.from || 'This computer' };
+      const end = c.until && c.until > now ? c.until : now + Math.round(c.minutes * 6e4);
+      const minsLeft = Math.max(0.05, Math.round(((end - now) / 6e4) * 100) / 100);
+      if (!n.focus || n.focus.end < end) n.focus = { start: now, end, minutes: minsLeft, from: ctx.from || 'This computer' };
       break;
     }
     case 'focus.end': n.focus = null; break;

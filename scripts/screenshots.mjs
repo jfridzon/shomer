@@ -1,13 +1,16 @@
-// Regenerates docs/images/*.png: the real service UI with the demo's sample data, the browser helper
-// pretending Twitch is in front, and the phone paired over Wi-Fi. macOS only (uses scripts/snap.swift).
-//   node scripts/screenshots.mjs
+// Regenerates docs/images/*.png with purely synthetic demo data (zero personal data):
+//   - Native macOS Shomer.app (Dark Today, Dark Insights, Light Insights)
+//   - Native iOS ShomeriOS in booted Simulator (Dark Today, Dark Insights) when available
+//   - Interactive /blocked landing page (Dark & Light)
+//   - Mobile Phone PWA (Dark & Light)
+// Usage: node scripts/screenshots.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sample } from '../src/shared/demo.js';
-import { randomB64, b64url } from '../src/core/crypto.js';
+import { randomB64, b64url, sign } from '../src/core/crypto.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(repo, 'docs', 'images');
@@ -19,34 +22,126 @@ const { c, u, ev } = sample(Date.now());
 c.sync = { pairKey: randomB64(32), lan: true, github: null };
 c.phones = [];
 fs.mkdirSync(path.join(root, 'data'), { recursive: true });
-for (const [k, v] of Object.entries({ config: c, usage: u, events: ev })) fs.writeFileSync(path.join(root, 'data', `${k}.json`), JSON.stringify(v));
+for (const [k, v] of Object.entries({ config: c, usage: u, events: ev })) {
+  fs.writeFileSync(path.join(root, 'data', `${k}.json`), JSON.stringify(v));
+}
 
-const svc = spawn(process.execPath, [path.join(repo, 'src/service/main.js')], { env: { ...process.env, SHOMER_ROOT: root, SHOMER_PORT: PORT, SHOMER_LAN_PORT: LAN, SHOMER_PLATFORM: 'mac' }, stdio: 'ignore' });
+const svc = spawn(process.execPath, [path.join(repo, 'src/service/main.js')], {
+  env: { ...process.env, SHOMER_ROOT: root, SHOMER_PORT: String(PORT), SHOMER_LAN_PORT: String(LAN), SHOMER_PLATFORM: 'mac' },
+  stdio: 'ignore',
+});
+
+let agentTimer = null;
 try {
   let token = null;
-  for (let i = 0; i < 40 && !token; i++) { await wait(250); try { token = fs.readFileSync(path.join(root, 'data', 'token'), 'utf8').trim(); } catch {} }
+  for (let i = 0; i < 40 && !token; i++) {
+    await wait(250);
+    try { token = fs.readFileSync(path.join(root, 'data', 'token'), 'utf8').trim(); } catch {}
+  }
   const H = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-  await wait(500);
+  await wait(400);
   const cmd = async (cmd) => (await fetch(`${base}/api/command`, { method: 'POST', headers: H, body: JSON.stringify({ cmd }) })).json();
   await cmd({ type: 'commit.set', level: 'firm', newPassword: 'screenshot' });
-  const agent = setInterval(() => fetch(`${base}/api/agent`, { method: 'POST', headers: H, body: JSON.stringify({ url: 'https://www.twitch.tv/directory', app: 'Arc', idle: 2 }) }).catch(() => {}), 1000);
-  // fetch every icon once so the pages show them straight away
+
+  const sendAgent = () => fetch(`${base}/api/agent`, {
+    method: 'POST',
+    headers: H,
+    body: JSON.stringify({ url: 'https://www.twitch.tv/directory', app: 'Arc', idle: 2 }),
+  }).catch(() => {});
+  await sendAgent();
+  agentTimer = setInterval(sendAgent, 1000);
+
   const domains = [...c.limits.flatMap(l => l.sites), ...c.blocked.map(b => b.domain)];
   await Promise.all(domains.map(d => fetch(`${base}/api/icon?d=${d}&k=${token}`).catch(() => {})));
 
   fs.mkdirSync(outDir, { recursive: true });
+  const macBin = path.join(repo, 'dist', 'Shomer.app', 'Contents', 'MacOS', 'Shomer');
+  if (fs.existsSync(macBin)) {
+    const macShots = [
+      ['app-dark.png', 'dark', 'today'],
+      ['app-light.png', 'light', 'today'],
+      ['mac-insights-dark.png', 'dark', 'insights'],
+      ['mac-insights-light.png', 'light', 'insights'],
+    ];
+    for (const [file, appearance, tab] of macShots) {
+      await sendAgent();
+      execFileSync(macBin, [], {
+        env: {
+          ...process.env,
+          SHOMER_PORT: String(PORT),
+          SHOMER_DATA: path.join(root, 'data'),
+          SHOMER_HELPER: 'off',
+          SHOMER_APPEARANCE: appearance,
+          SHOMER_TAB: tab,
+          SHOMER_SNAP: path.join(outDir, file),
+        },
+        timeout: 20000,
+      });
+      console.log(`Captured ${path.join(outDir, file)}`);
+    }
+  }
+
+  // Capture Phone PWA first while Focus is off, then enable Focus for interactive /blocked screenshots
   const pair = b64url(new TextEncoder().encode(JSON.stringify({ k: c.sync.pairKey, n: c.deviceName, p: 'mac', l: `http://127.0.0.1:${LAN}` })));
-  const shots = [
-    ['app-light.png', `${base}/app/?platform=mac#t=${token}`, 1280, 800, 'light', 4],
-    ['app-dark.png', `${base}/app/?platform=mac#t=${token}`, 1280, 800, 'dark', 4],
-    ['phone-light.png', `http://127.0.0.1:${LAN}/phone/#p=${pair}`, 390, 844, 'light', 6],
-    ['phone-dark.png', `http://127.0.0.1:${LAN}/phone/#p=${pair}`, 390, 844, 'dark', 6],
+  const phoneShots = [
+    ['phone-light.png', `http://127.0.0.1:${LAN}/phone/#p=${pair}`, 390, 844, 'light', 7],
+    ['phone-dark.png', `http://127.0.0.1:${LAN}/phone/#p=${pair}`, 390, 844, 'dark', 7],
   ];
-  for (const [file, url, w, h, mode, delay] of shots) {
+  for (const [file, url, w, h, mode, delay] of phoneShots) {
     process.stdout.write(execFileSync('swift', [path.join(repo, 'scripts/snap.swift'), url, path.join(outDir, file), String(w), String(h), mode, String(delay)], { encoding: 'utf8' }));
   }
-  clearInterval(agent);
+
+  // Optional native iOS Simulator capture if built & booted (skip with --no-sim)
+  const simApp = path.join(repo, 'apple', 'build', 'ios-sim', 'Build', 'Products', 'Release-iphonesimulator', 'ShomeriOS.app');
+  if (!process.argv.includes('--no-sim') && fs.existsSync(simApp)) {
+    try {
+      const booted = execFileSync('xcrun', ['simctl', 'list', 'devices', 'booted'], { encoding: 'utf8' });
+      if (booted.includes('(Booted)')) {
+        execFileSync('xcrun', ['simctl', 'ui', 'booted', 'appearance', 'dark'], { stdio: 'ignore' });
+        try { execFileSync('xcrun', ['simctl', 'terminate', 'booted', 'io.github.jfridzon.shomer'], { stdio: 'ignore' }); } catch {}
+        execFileSync('xcrun', ['simctl', 'install', 'booted', simApp], { stdio: 'ignore' });
+        execFileSync('xcrun', ['simctl', 'launch', 'booted', 'io.github.jfridzon.shomer'], {
+          env: { ...process.env, SIMCTL_CHILD_SHOMER_TAB: 'today', SIMCTL_CHILD_SHOMER_SIM_PAIR: `#p=${pair}` },
+          stdio: 'ignore',
+        });
+        await wait(3200);
+        execFileSync('xcrun', ['simctl', 'io', 'booted', 'screenshot', path.join(outDir, 'ios-today.png')], { stdio: 'ignore' });
+        console.log(`Captured ${path.join(outDir, 'ios-today.png')}`);
+
+        try { execFileSync('xcrun', ['simctl', 'terminate', 'booted', 'io.github.jfridzon.shomer'], { stdio: 'ignore' }); } catch {}
+        execFileSync('xcrun', ['simctl', 'launch', 'booted', 'io.github.jfridzon.shomer'], {
+          env: { ...process.env, SIMCTL_CHILD_SHOMER_TAB: 'insights', SIMCTL_CHILD_SHOMER_SIM_PAIR: `#p=${pair}` },
+          stdio: 'ignore',
+        });
+        await wait(2800);
+        execFileSync('xcrun', ['simctl', 'io', 'booted', 'screenshot', path.join(outDir, 'ios-insights.png')], { stdio: 'ignore' });
+        console.log(`Captured ${path.join(outDir, 'ios-insights.png')}`);
+      }
+    } catch (e) {
+      console.error('Simulator capture skipped:', e.message);
+    }
+  }
+
+  // Turn Focus on so /blocked stays active instead of redirecting via /api/blocked-status
+  await cmd({ type: 'focus.start', minutes: 25 });
+  const blockedPayload = {
+    h: 'instagram.com',
+    r: 'focus',
+    u: Date.now() + 25 * 60_000,
+    o: 'https://instagram.com/',
+    sig: sign(c.sync.pairKey, 'blocked:instagram.com'),
+  };
+  const blockedUrl = `${base}/blocked?b=${b64url(new TextEncoder().encode(JSON.stringify(blockedPayload)))}`;
+  const blockedShots = [
+    ['blocked-dark.png', blockedUrl, 1280, 800, 'dark', 2.4],
+    ['blocked-light.png', blockedUrl, 1280, 800, 'light', 2.4],
+  ];
+  for (const [file, url, w, h, mode, delay] of blockedShots) {
+    process.stdout.write(execFileSync('swift', [path.join(repo, 'scripts/snap.swift'), url, path.join(outDir, file), String(w), String(h), mode, String(delay)], { encoding: 'utf8' }));
+  }
 } finally {
+  if (agentTimer) clearInterval(agentTimer);
   svc.kill();
-  fs.rmSync(root, { recursive: true, force: true });
+  await wait(300);
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

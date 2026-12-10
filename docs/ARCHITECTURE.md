@@ -1,89 +1,64 @@
 # How Shomer works
 
-Shomer is four small programs around one shared core, all plain JavaScript (Node 22, no dependencies) plus two thin native shells.
+Shomer combines a shared, dependency-free JavaScript engine (Node.js 22+) with native platform apps across macOS, iOS, and Windows:
 
 ```
 src/
-  core/      the rules engine, commands, commitment gate, time accounting, crypto. Runs in Node and in browsers.
-  service/   root / SYSTEM process: owns the rules, writes hosts + browser policies, serves the app and the phone API
-  agent/     per-user browser helper: which site is in front, is the user idle, send a blocked tab away
-  ui/        the computer app (one page), served by the service at 127.0.0.1
-  phone/     the phone app (installable web app), served by the computer on Wi-Fi or by GitHub Pages
-  shared/    look and feel, the logo and its animation, QR encoder, favicon helper, the web demo
-mac/         Shomer.app: Swift + WebKit window, menu bar item, host for the browser helper
-windows/     Shomer.exe: C# launcher (Edge app window, tray icon, host for the browser helper)
-scripts/     install / uninstall for both systems, dev sandbox, website build, CI checks
+  core/      Rules engine, sub-limits, anti-binge session pacing, commands, commitment gate, usage, Crypto API.
+  service/   Root / SYSTEM daemon: owns rules, writes hosts + enterprise browser policies, serves HTTP API + LAN sync + GitHub E2E relay.
+  agent/     Per-user browser helper: samples active front tab URL/idle/media, protects YouTube Shorts URLs, redirects blocked tabs.
+  ui/        Web UI dashboard and interactive /blocked landing page (v2 animated shin padlock + cursor particles + auto-return).
+  phone/     Installable Phone PWA served over local Wi-Fi or GitHub Pages.
+  shared/    Shared UI theme, animated logo & Web Audio synthesizer, QR encoder, favicon helper, browser demo harness.
+apple/       Native SwiftUI suite (XcodeGen): ShomerMac, ShomeriOS, ShomerWidgets (Widgets + Live Activities), Shared CryptoKit, Swift Tests.
+mac/         Lightweight swiftc WebKit + menu bar fallback used when only Xcode Command Line Tools are installed.
+windows/     C# WinForms + Edge app-mode launcher & tray countdown compiled locally by .NET Framework csc.exe.
+scripts/     Cross-platform installers/uninstallers, sanitized generic Windows builder, screenshot runner, CI & e2e checks.
 ```
 
 ## The core
 
-`core/engine.js` is the brain. It takes a store (`read(name)`, `write(name, value)`) and an enforcer (`apply(rules)`), so the same class runs:
+`src/core/engine.js` separates state and policy evaluation from OS side effects using injected storage and enforcer adapters, allowing the same engine to run identically in:
 
-- in the **service**, with JSON files in the data folder and the real enforcer,
-- in the **web demo**, with memory and no enforcer,
-- in the **tests**, with a fake clock.
+- the **background daemon**, backed by locked JSON files and OS enforcers,
+- the **browser demo**, backed by in-memory sample state,
+- the **test suite**, with deterministic fake clocks.
 
-Every change is a **command** (`core/commands.js`): `limit.add`, `block.update`, `focus.start`, `commit.set` and so on. Each one goes through the same three steps:
+Every mutation is a typed **command** (`src/core/commands.js`) processed in three stages:
 
-1. **validate**: normalize input, reject nonsense (a limit of 0 minutes, "not a website").
-2. **classify**: is this a *tightening* (applies right away, always), a *loosening*, or neutral? Raising a limit, unblocking, ending Focus early, turning the filter off and uninstalling are loosenings.
-3. **gate**: under a commitment, a loosening needs the password (firm) or the guardian's password (locked), then waits 15 minutes or 24 hours as a *pending* change that can be cancelled. Five wrong passwords lock out for ten minutes.
+1. **Validate**: normalize domains/schedules, reject invalid inputs (zero-minute budgets, malformed domains, contradictory overrides).
+2. **Classify**: categorize each change (and per-field sub-limit or pacing edit) as a **tightening** (applies immediately) or a **loosening** (raising a budget, adding grace minutes, disabling pacing, unblocking a site, ending Focus, weakening commitments, or uninstalling).
+3. **Gate**: under `firm` (owner password, 15m wait) or `locked` (guardian password, 24h wait), loosenings become cancellable *pending* changes and five failed guesses trigger a 10-minute lockout.
 
-Passwords are never stored. The service keeps a PBKDF2-SHA256 key (210,000 iterations, random salt) and compares in constant time.
+Passwords are never stored in plain text or synced remotely; Shomer stores salted PBKDF2-SHA256 keys (210,000 iterations) compared in constant time.
 
-The phone runs the same `classify` on its own copy of the config, so it knows before sending whether a change needs the password and can say "this waits 15 minutes".
+## Counting time, sub-limits & anti-binge pacing
 
-## Counting time
+Every 2.5 seconds, the per-user browser helper reports front app name, front URL, user idle seconds, and active media playback:
 
-The browser helper reports every 2.5 seconds: front app, URL of the front tab, seconds since the last keyboard or mouse input, and whether a video is playing. The service adds the elapsed time to every limit that covers that site when the report is fresh and the user isn't idle (two minutes), or media is playing. Usage is kept per day and per site, with a configurable reset hour (4:00 AM by default), for the last 60 days.
+- **macOS**: AppleScript queries to Safari and Chromium browsers, `ioreg` HID idle time, and `pmset -g assertions` for playback.
+- **Windows**: Persistent PowerShell UI Automation process reading Chrome/Edge/Brave/Arc/Opera/Vivaldi address bars and Firefox titles, `GetLastInputInfo` idle time, and `powercfg /requests` media state.
 
-- **Mac**: AppleScript to Safari and Chromium browsers for the front tab (one call per sample), `ioreg` for idle time, `pmset -g assertions` for playing video. macOS asks once to let *Shomer* control the browser, because the helper runs as a child of Shomer.app.
-- **Windows**: one long-lived PowerShell process using UI Automation to read the address bar of Chrome, Edge, Brave, Arc, Opera and Vivaldi (Firefox by its window title), and `GetLastInputInfo` for idle time. The service checks `powercfg /requests` for playing video.
+When active and non-idle (or playing media):
 
-## Blocking
+- **Shared group limits & sub-limits**: Time counts concurrently against every matching limit group and any per-site cap (e.g., max 20m/day on `instagram.com` inside a 45m/day Social group).
+- **Continuous session pacing (anti-binge)**: Long uninterrupted sessions trigger a multiplicative burn rate after an initial grace window, ramping smoothly up to `maxMultiplier` and decaying during cooldown/break intervals so users can still enjoy daily budgets without endless binges.
 
-When a site should be blocked (limit used up, Focus, quiet hours, on the block list, inside its schedule), it goes into the set the enforcer applies:
+## Enforcement & interactive block experience
 
-1. **The hosts file.** `0.0.0.0` and `::` for the domain, `www.` and `m.`, between Shomer's own marker lines. Your own lines are never touched. This blocks in every browser and app, after a DNS cache flush.
-2. **Browser policies**, the same mechanism companies use to manage browsers: `URLBlocklist` for Chrome, Edge, Brave, Arc, Dia, Vivaldi and Opera, `WebsiteFilter` for Firefox. These close an already-open tab on its next navigation and can't be switched off from inside the browser. On a Mac they are plists in `/Library/Managed Preferences`; on Windows, values under `HKLM\SOFTWARE\Policies` written as one `.reg` file.
-3. **The helper** sends the front tab to Shomer's block page, which says why and until when.
+Sites whose daily budget, sub-limit, Focus session, quiet hours, or schedule has fired enter the enforced set every 60 seconds:
 
-The enforcer re-applies every minute, which repairs a hand-edited hosts file or a deleted policy. With a commitment on, the policies also stop extensions from taking over the proxy (how most VPN extensions get around blocks), and with the setting on, private windows are disabled.
+1. **System hosts file**: Appends `0.0.0.0` and `::` entries (`domain`, `www.`, `m.`) between Shomer marker comments without altering existing lines, flushing OS DNS caches.
+2. **Enterprise browser policies**: Writes native `URLBlocklist` / `WebsiteFilter` policies (`/Library/Managed Preferences` on macOS, `HKLM\SOFTWARE\Policies` `.reg` on Windows) covering Chrome, Edge, Brave, Arc, Dia, Vivaldi, Opera, and Firefox. Includes managed extension proxy locks under active commitments and optional private/incognito blocking.
+3. **Interactive block landing page & Shorts guard**: The agent catches blocked tabs and specific blocked paths (such as `youtube.com/shorts` without blocking standard `youtube.com`) and redirects them to `/blocked`, displaying the animated v2 lock emblem, particle backdrop, active countdown, and HMAC-signed auto-return polling so tabs automatically reload the original destination when Focus or cooldown ends.
 
-The **adult filter** sets DNS-over-HTTPS to Cloudflare for Families in browsers and forces SafeSearch and YouTube Restricted Mode.
+## Native apps & phone synchronization
 
-## The app
+- **Apple suite (`apple/`)**: Shared SwiftUI components render byte-identical cryptographic proofs (`CryptoKit`) to the Node daemon. `ShomerMac` hosts the child browser agent (inheriting macOS Automation permissions cleanly), delivers native `UNUserNotificationCenter` alerts, and serves the desktop control panel. `ShomeriOS` and `ShomerWidgets` synchronize over signed local Wi-Fi (including mDNS `.local` fallback) or an AES-256-GCM private GitHub repository (`inbox/` commands + rolling `state` branch), updating Lock Screen / Dynamic Island Focus Live Activities in real time.
+- **Windows shell (`windows/Shomer.cs`)**: Zero-dependency C# launcher compiled directly on the host machine by Windows' built-in `.NET Framework 4` `csc.exe`, managing tray countdown icons and the isolated desktop app window.
 
-The service serves `src/ui` at `http://127.0.0.1:47321/app/`. The page gets a random 256-bit token in the URL fragment from the native shell, keeps it in session storage, and sends it as a bearer token. The service also checks the `Host` header, so a web page that points a hostname at 127.0.0.1 (DNS rebinding) gets nothing.
+## Verification
 
-- **Mac**: `Shomer.app` is about 300 lines of Swift: a WKWebView over real sidebar vibrancy, a transparent title bar, a menu bar item with time left, and in `--background` mode (started at login) the host for the browser helper. Built from source by the installer with `swiftc`, universal (Apple silicon and Intel), ad-hoc signed.
-- **Windows**: `Shomer.exe` is a C# 5 program compiled by the installer with the `csc.exe` that ships in every Windows 10 and 11. It opens Edge in app mode with its own profile, shows a tray icon with time left, and in `--background` mode hosts the browser helper.
-
-The site icons are real favicons. The service fetches each site's page, picks the best `<link rel=icon>` (plain icons at 32 px or more and SVG over Apple touch icons, which often have a white tile), caches it, and serves it to the app. It resolves DNS itself, so it can still fetch the icon of a site the hosts file is blocking.
-
-### Linking to another program
-
-The screens never assume the engine is Shomer's own. A service that sits on top of another blocker can hand `createServers` its own engine (the same `snapshot()` and `submit()` shape) and add a `managed` object to the snapshot: which settings the other program owns (`off`, for example `focus` or `limit.days`) and the text to show in their place. The app and the phone hide those controls and show that text. Such a service passes `systemDNS: true` to `Icons`, so fetching an icon never reaches around the other program's hosts file, and starts the menu bar item with `SHOMER_HELPER=off` when the other program counts time itself.
-
-## The phone
-
-See [PHONE.md](PHONE.md). In short: pairing shares a random 256-bit key through a QR code. On Wi-Fi the phone signs every request with HMAC-SHA256 (the computer answers nothing unsigned and refuses replays). Away from home, both sides exchange AES-256-GCM sealed files through a private GitHub repository: the phone drops commands into `inbox/`, the computer publishes its state to a `state` branch that it replaces on every update, so the repository never grows.
-
-## Install layout
-
-| | Mac | Windows |
-|---|---|---|
-| Code | `/usr/local/lib/shomer-app` (root) | `C:\Program Files\Shomer` |
-| Node | private copy in the code folder when self-contained | private copy, `node.exe` |
-| Data | `/Library/Application Support/Shomer` (root) | `C:\ProgramData\Shomer` (SYSTEM + Administrators) |
-| Service | LaunchDaemon `app.shomer.service` | scheduled task `\Shomer\Shomer Service` (SYSTEM, at startup, every 5 min) |
-| Helper | LaunchAgent `app.shomer.agent` → `Shomer.app --background` | scheduled task `\Shomer\Shomer Agent` (each user, at sign-in) |
-| App | `/Applications/Shomer.app` | Start menu, `Shomer.exe` |
-| CLI | `/usr/local/bin/shomer` | `shomer.cmd` on PATH |
-| Ports | 47321 (127.0.0.1 only), 47322 (Wi-Fi, off until turned on) | same, firewall rule for private networks only |
-
-## Tests
-
-`npm test` runs `node:test` suites over the core (rules, schedules across midnight, usage, commands, the commitment gate, lockout, phone envelopes and proofs, QR encoding) and the service (hosts rendering that keeps your lines, Mac plists and Windows `.reg` output, the HTTP API with its token and Host checks, path traversal, the Wi-Fi API, the GitHub relay against an in-memory GitHub).
-
-CI ([ci.yml](../.github/workflows/ci.yml)) adds, on fresh GitHub runners: the Mac app build, a QR round trip through macOS's own detector, and full install → block → refuse uninstall under a commitment → update in place → uninstall → nothing left behind, on both macOS and Windows.
+- `npm test` — `node:test` suites covering core rules, midnight-spanning schedules, sub-limits, anti-binge pacing, commitment gates, lockouts, authenticated HTTP local & Wi-Fi APIs, path traversal defense, and GitHub relay cryptography.
+- `xcodebuild test` — Swift Testing verification of canonical JSON, HMAC/PBKDF2/AES-GCM parity, vector mark bounds, domain normalization, and command classification.
+- CI ([`ci.yml`](../.github/workflows/ci.yml)) verifies macOS/Windows/Linux test matrices, universal macOS builds, clean generic Windows bundle sanitization, QR decoding, and full install/enforce/commitment-guard/uninstall end-to-end runs on macOS and Windows.

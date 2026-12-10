@@ -24,6 +24,24 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
       - run: node scripts/build-pages.js
+      - run: npm run build:windows
+
+  apple-tests:
+    name: Native SwiftUI & CryptoKit tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build native ShomerMac & run Swift Testing suite
+        run: |
+          UDID=$(xcrun simctl list devices available -j | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')).devices;for(const k of Object.keys(d).sort().reverse()){const p=d[k].find(x=>/iPhone/.test(x.name)&&x.isAvailable);if(p){console.log(p.udid);break}}")
+          if [ -n "$UDID" ]; then
+            xcodebuild -project apple/Shomer.xcodeproj -scheme ShomeriOS -destination "id=$UDID" test -quiet
+          fi
+          sh apple/scripts/build-mac.sh
+          codesign --verify --deep dist/Shomer.app
 
   mac-app:
     name: Mac app builds

@@ -49,6 +49,12 @@ export function lanAddress() {
   return null;
 }
 
+export function lanHostname() {
+  const h = os.hostname().trim();
+  if (!h || h === 'localhost') return null;
+  return h.endsWith('.local') ? h : `${h}.local`;
+}
+
 /** The link a phone opens (or scans) to pair. Everything after # stays on the phone. */
 /**
  * A signature that lets a page load one site's icon without the full token: the block page (signed by the
@@ -59,9 +65,13 @@ export const iconSig = (key, domain) => createHmac('sha256', String(key)).update
 
 export function pairingLink(engine, lanPort) {
   const c = engine.config;
-  const lan = c.sync.lan && lanAddress() ? `http://${lanAddress()}:${lanPort}` : null;
+  const ip = c.sync.lan ? lanAddress() : null;
+  const lan = ip ? `http://${ip}:${lanPort}` : null;
+  const host = c.sync.lan ? lanHostname() : null;
+  const lh = host ? `http://${host}:${lanPort}` : null;
   const payload = { k: c.sync.pairKey, n: c.deviceName, p: engine.platform };
   if (lan) payload.l = lan;
+  if (lh && lh !== lan) payload.lh = lh;
   if (c.sync.github) payload.g = { r: c.sync.github.repo, t: c.sync.github.token };
   const frag = '#p=' + b64url(new TextEncoder().encode(JSON.stringify(payload)));
   return { link: (c.sync.github || !lan ? PHONE_APP_URL : `${lan}/phone/`) + frag, lan, relay: !!c.sync.github };
@@ -80,12 +90,14 @@ export function createServers({ engine, icons, token, src, port, lanPort, log, o
       if (req.method === 'GET' && u.pathname === '/blocked') return serveStatic(res, [['/', path.join(src, 'ui')]], '/blocked.html');
       if (req.method === 'GET' && !u.pathname.startsWith('/api/')) { if (serveStatic(res, mounts, u.pathname) === false) send(res, 404, 'Not found', 'text/plain'); return; }
 
-      // images cannot send a header, so the icon route also takes the token as ?k=, or a per-site signature as ?s=
+      // images and blocked-status checks cannot send a header, so they accept a per-site HMAC signature (?s=)
       const isIcon = req.method === 'GET' && u.pathname === '/api/icon', q = u.searchParams;
+      const isStatus = req.method === 'GET' && u.pathname === '/api/blocked-status';
       const auth = req.headers.authorization || (isIcon && q.get('k') ? `Bearer ${q.get('k')}` : '');
-      const signed = isIcon && q.get('s') && safeEqual(q.get('s'), iconSig(token, q.get('d') || ''));
+      const signed = (isIcon || isStatus) && q.get('s') && safeEqual(q.get('s'), iconSig(token, q.get('d') || ''));
       if (!signed && !safeEqual(auth, `Bearer ${token}`)) return send(res, 401, { error: 'unauthorized' });
 
+      if (isStatus) return send(res, 200, engine.statusFor ? engine.statusFor(q.get('d') || '') : { blocked: true });
       if (req.method === 'GET' && u.pathname === '/api/state') return send(res, 200, engine.snapshot());
       if (req.method === 'POST' && u.pathname === '/api/command') {
         const b = await readBody(req);

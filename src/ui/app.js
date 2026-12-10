@@ -2,9 +2,10 @@
 // change is a command (POST /api/command). The service decides; this file only shows and asks.
 
 import { $, $$, esc, hm, clock, timeOf, when, untilText, daysText, hmText, DAYS, lens, Spring, seg, toggle, glassLight, ico, fav, favs, setIconSource, name, barColor, brandColor, learnBrand } from '../shared/ui.js';
-import { mark, animateMark, lockMoment } from '../shared/logo.js';
+import { mark, animateMark, lockMoment, click, ANIM_MODES, SOUND_PRESETS, getAnimStyle, setAnimStyle, getSoundStyle, setSoundStyle } from '../shared/logo.js';
 import { toSVG } from '../shared/qr.js';
 import { normalizeDomain, POPULAR } from '../core/domains.js';
+import { PACING_PRESETS } from '../core/model.js';
 import { REPO_URL } from '../shared/site.js';
 import { connect } from './api.js';
 
@@ -38,7 +39,7 @@ const series = () => D.siteHistory
 const allowedMin = l => l.allowedSec / 60, usedMin = l => l.usedSec / 60;
 const applying = () => lims().filter(l => l.applies);
 const blockedVisits = since => D.events.filter(e => e.kind === 'blocked' && e.t >= since);
-const REASON = { limit: 'Daily limit', focus: 'Focus', quiet: 'Quiet hours', always: 'Always blocked', schedule: 'Scheduled' };
+const REASON = { limit: 'Daily limit', sublimit: 'Site cap', cooldown: 'Session break', focus: 'Focus', quiet: 'Quiet hours', always: 'Always blocked', schedule: 'Scheduled' };
 
 // ---------- feedback
 const tip = $('#tip');
@@ -99,7 +100,16 @@ function askAuth(cmd, r) {
 
 // ---------- shell
 function renderShell() {
-  $('#brand').innerHTML = `${mark(26, { cls: 'ac' })}<span>Shomer</span>`;
+  $('#brand').innerHTML = `${mark(34, { cls: 'ac', animated: true })}<span style="color:var(--ac);font-size:20px;font-weight:750">Shomer</span>`;
+  const mk = $('#brand svg');
+  if (mk) {
+    mk.style.cursor = 'pointer';
+    mk.onclick = async () => {
+      await animateMark(mk, false, { sound: true });
+      await new Promise(r => setTimeout(r, 140));
+      await animateMark(mk, true, { sound: true });
+    };
+  }
   const n = $('#nav');
   n.innerHTML = '<span class="lens"></span>' + NAV.map(([k, t]) => `<button type="button" data-v="${k}">${ico(k === 'devices' ? 'phone' : k)}<span class="lbl">${t}</span><span class="n" data-n="${k}"></span></button>`).join('');
   const l = $('.lens', n);
@@ -164,8 +174,9 @@ function liveCard() {
   const l = L && L.limitIds.length ? lims().find(x => x.id === L.limitIds[0]) : null;
   if (!l) return `<div class="live"><span class="dot ${L && L.host ? '' : 'idle'}"></span>${L && L.host ? 'Watching' : 'Idle'}</div><span class="k">${L && L.host ? `${esc(L.host)} has no limit` : 'No limited site in front'}</span>`;
   const st = l.status, left = l.leftSec / 60;
-  return `<div class="live"><span class="dot ${L.counting ? '' : 'idle'}"></span>${L.counting ? 'Counting now' : 'Paused (idle)'}</div>
-   <div style="display:flex;align-items:center;gap:10px">${fav(l.sites[0])}<b style="font-size:16px">${esc(l.name)}</b><span class="chip ${st === 'low' ? 'low' : st === 'ok' ? '' : 'off'}" style="margin-left:auto">${st === 'off' ? 'Blocked' : hm(left) + ' left'}</span></div>
+  const pace = l.pacing?.enabled ? ` · ${l.pacing.multiplier.toFixed(1)}× (${l.pacing.zone})` : '';
+  return `<div class="live"><span class="dot ${L.counting ? '' : 'idle'}"></span>${L.counting ? 'Counting now' : 'Paused (idle)'}${esc(pace)}</div>
+   <div style="display:flex;align-items:center;gap:10px">${fav(l.sites[0])}<b style="font-size:16px">${esc(l.name)}</b><span class="chip ${st === 'low' ? 'low' : st === 'ok' ? '' : 'off'}" style="margin-left:auto">${st === 'off' ? 'Blocked' : st === 'cooldown' ? 'Break' : hm(left) + ' left'}</span></div>
    <div class="bar"><i style="width:${Math.min(100, Math.round(l.usedSec / l.allowedSec * 100))}%;background:${barColor(st)}"></i></div>
    <span class="k">${hm(usedMin(l))} of ${hm(allowedMin(l))}${L.app ? ' · ' + esc(L.app) : ''}</span>`;
 }
@@ -173,16 +184,25 @@ function chipFor(l) {
   if (!l.applies) return '<span class="chip mute">Not today</span>';
   if (l.status === 'focus') return '<span class="chip off">Focus</span>';
   if (l.status === 'quiet') return '<span class="chip off">Quiet hours</span>';
+  if (l.status === 'cooldown') return `<span class="chip low">Break until ${timeOf(l.pacing.cooldownUntil)}</span>`;
   if (l.status === 'off') return `<span class="chip off">Blocked until ${timeOf(D.state.nextReset)}</span>`;
   return `<span class="chip ${l.status === 'low' ? 'low' : ''}">${hm(l.leftSec / 60)} left</span>`;
+}
+function paceBadge(l) {
+  const p = l.pacing;
+  if (!p?.enabled) return '';
+  const cls = p.zone === 'red' ? 'low' : p.zone === 'amber' ? 'low' : 'mute';
+  const sess = p.sessionSec >= 60 ? `${hm(p.sessionSec / 60)} straight · ` : '';
+  return `<span class="chip ${cls}" title="Continuous session burn rate">${sess}${p.multiplier.toFixed(1)}× pace</span>`;
 }
 function limCard(l) {
   const wk = hist(l.id).slice(-7), mx = Math.max(l.minutes, ...wk) || 1, st = l.status;
   const lockNote = level() === 'off' ? '' : level() === 'firm' ? 'More time needs your password' : 'More time needs your guardian';
   const pct = l.allowedSec ? Math.min(100, Math.round(l.usedSec / l.allowedSec * 100)) : 0;
-  return `<div class="lim glass lg" tabindex="0" data-id="${l.id}"><div class="top"><div class="favs">${favs(l.sites)}</div><div class="nm"><div><b>${esc(l.name)}${l.sites.length > 1 ? `<span style="font-weight:400;color:var(--ink3);font-size:13px"> · ${l.sites.length} sites</span>` : ''}</b><span>${hm(Math.min(usedMin(l), allowedMin(l)))} / ${hm(allowedMin(l))}${l.bonus ? ` (+${hm(l.bonus)})` : ''}</span></div><div class="bar"><i style="width:${pct}%;background:${barColor(st)}"></i></div></div>${chipFor(l)}</div>
+  const subs = (l.sublimits || []).map(s => `<span class="chip ${s.status === 'off' ? 'off' : s.status === 'low' ? 'low' : 'mute'}">${fav(s.domain)}${esc(name(s.domain))} ${hm(Math.min(s.usedSec, s.allowedSec) / 60)}/${hm(s.minutes)}</span>`).join('');
+  return `<div class="lim glass lg" tabindex="0" data-id="${l.id}"><div class="top"><div class="favs">${favs(l.sites)}</div><div class="nm"><div><b>${esc(l.name)}${l.sites.length > 1 ? `<span style="font-weight:400;color:var(--ink3);font-size:13px"> · ${l.sites.length} sites</span>` : ''}</b><span>${hm(Math.min(usedMin(l), allowedMin(l)))} / ${hm(allowedMin(l))}${l.bonus ? ` (+${hm(l.bonus)})` : ''}</span></div><div class="bar"><i style="width:${pct}%;background:${barColor(st)}"></i></div></div>${paceBadge(l)}${chipFor(l)}</div>
   <div class="more"><div><div class="in"><div><div class="k" style="margin-bottom:6px">Last 7 days</div><div class="spark">${wk.map((m, i) => `<i class="${i === 6 ? 't' : m >= l.minutes ? 'o' : ''}" style="height:${Math.max(3, m / mx * 40)}px" data-tip="${DAYS[new Date(D.now - (6 - i) * 864e5).getDay()]} · ${hm(m)}"></i>`).join('')}</div></div>
-  <div><div class="k" style="margin-bottom:6px">${daysText(l.days)}</div><div style="display:flex;gap:6px;flex-wrap:wrap">${l.sites.slice(0, 6).map(d => `<span class="chip mute">${fav(d)}${esc(d)}</span>`).join('')}${l.sites.length > 6 ? `<span class="chip mute">+${l.sites.length - 6}</span>` : ''}</div></div>
+  <div><div class="k" style="margin-bottom:6px">${daysText(l.days)}</div><div style="display:flex;gap:6px;flex-wrap:wrap">${subs || (l.sites.slice(0, 6).map(d => `<span class="chip mute">${fav(d)}${esc(d)}</span>`).join('') + (l.sites.length > 6 ? `<span class="chip mute">+${l.sites.length - 6}</span>` : ''))}</div></div>
   <div class="acts">${lockNote ? `<span class="k">${lockNote}</span>` : ''}<button class="mini lg" data-more="${l.id}" data-m="5">+5 min</button><button class="mini lg" data-more="${l.id}" data-m="15">+15 min</button><button class="mini lg" data-edit="${l.id}">Edit</button></div></div></div></div></div>`;
 }
 
@@ -305,6 +325,8 @@ V.settings = () => {
    <div class="row"><div class="t"><b>Computer name</b><span>What your phone calls it</span></div><div class="input" style="width:200px;min-height:36px"><input id="dname" value="${esc(c.deviceName)}" maxlength="40" style="font-size:14px"></div></div>
    <div class="row"><div class="t"><b>Day starts at</b><span>${esc(M()?.settingsNote || "Limits refill at this time")}</span></div>${can('resetHour') ? `<select class="plain" id="reset">${[...Array(13)].map((_, h) => `<option value="${h}" ${h === c.resetHour ? 'selected' : ''}>${h === 0 ? '12:00 AM' : h === 12 ? '12:00 PM' : h + ':00 AM'}</option>`).join('')}</select>` : `<b>${hmText(`${c.resetHour}:00`)}</b>`}</div>
    ${can('private') ? `<div class="row"><div class="t"><b>Block private windows</b><span>Incognito, InPrivate and guest windows</span></div>${toggle('priv', c.privateWindows, 'Block private windows')}</div>` : ''}
+   <div class="row"><div class="t"><b>Lock animation</b><span>How the Shomer mark opens and closes</span></div><select class="plain" id="animStyle">${Object.entries(ANIM_MODES).map(([k, v]) => `<option value="${k}" ${k === getAnimStyle() ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+   <div class="row"><div class="t"><b>Lock sound</b><span>Mechanical click on lock events</span></div><div style="display:flex;gap:8px;align-items:center"><select class="plain" id="soundStyle">${Object.entries(SOUND_PRESETS).map(([k, v]) => `<option value="${k}" ${k === getSoundStyle() ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select><button type="button" class="mini lg" id="testSound">Test</button></div></div>
   </div>
   <div class="lbl-k">Your data</div>
   <div class="rows glass" style="margin-bottom:18px">
@@ -390,6 +412,9 @@ function wire(first) {
   on('csv', exportCSV);
   const dn = $('#dname', v); if (dn) dn.onchange = () => act({ type: 'settings.set', deviceName: dn.value }, { ok: 'Saved' });
   const rs = $('#reset', v); if (rs) rs.onchange = () => act({ type: 'settings.set', resetHour: +rs.value });
+  const as = $('#animStyle', v); if (as) as.onchange = () => { setAnimStyle(as.value); toast('Animation updated'); };
+  const ss = $('#soundStyle', v); if (ss) ss.onchange = () => { const k = setSoundStyle(ss.value); if (k !== 'off') click(k, { unlock: false }); };
+  const ts = $('#testSound', v); if (ts) ts.onclick = () => { const k = getSoundStyle(); if (k === 'off') toast('Sound is off'); else click(k, { unlock: false }); };
   // top bars are outside V.* but inside the view
   $$('#view .focusbar #fend').forEach(b => b.onclick = () => act({ type: 'focus.end' }));
   drawChart();
@@ -411,26 +436,77 @@ function exportCSV() {
 
 // ---------- sheets
 function openFocus() {
-  let m = 60;
+  let mode = 'dur', m = 60;
+  const def = new Date(Date.now() + 60 * 6e4);
+  let hhmm = `${String(def.getHours()).padStart(2, '0')}:${String(def.getMinutes()).padStart(2, '0')}`;
+  const resolveUntil = () => {
+    const [hh, mm] = hhmm.split(':').map(Number);
+    const now = Date.now(), d = new Date(now);
+    d.setHours(Number.isFinite(hh) ? hh : 21, Number.isFinite(mm) ? mm : 0, 0, 0);
+    if (d.getTime() <= now + 60_000) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  };
+  const endMs = () => mode === 'until' ? resolveUntil() : Date.now() + m * 6e4;
   const paint = () => {
-    openSheet(`<h2>Focus</h2><p class="lead">Blocks every limited site until ${timeOf(Date.now() + m * 6e4)}. ${level() === 'off' ? 'You can end it any time.' : level() === 'firm' ? 'Ending early needs your password and waits 15 minutes.' : 'Ending early needs your guardian.'}</p>
-    <div class="durs" style="margin-top:16px">${[[25, '25 min'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours']].map(([v, t]) => `<button type="button" data-m="${v}" aria-pressed="${v === m}">${t}</button>`).join('')}</div>
+    const end = endMs(), durMin = Math.max(1, Math.round((end - Date.now()) / 6e4));
+    openSheet(`<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2>Focus</h2>${seg('fmode', [['dur', 'Duration'], ['until', 'Until time']], mode, 'Focus mode')}</div>
+    <p class="lead">Blocks every limited site until ${untilText(end)} (${hm(durMin)}). ${level() === 'off' ? 'You can end it any time.' : level() === 'firm' ? 'Ending early needs your password and waits 15 minutes.' : 'Ending early needs your guardian.'}</p>
+    ${mode === 'dur' ? `<div class="durs" style="margin-top:16px">${[[25, '25 min'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours']].map(([v, t]) => `<button type="button" data-m="${v}" aria-pressed="${v === m}">${t}</button>`).join('')}</div>
+    <div class="fld" style="margin-top:14px"><label for="fcust">Custom minutes</label><div class="input"><input id="fcust" type="number" min="0.05" max="1440" step="any" value="${m}" style="font-size:15px"><span class="k" style="padding-right:6px">${m < 1 ? Math.round(m * 60) + 's' : hm(m)}</span></div></div>`
+    : `<div class="fld" style="margin-top:16px"><label for="funtil">Focus until</label><div class="input"><input id="funtil" type="time" value="${hhmm}" style="font-size:16px"><span class="k" style="padding-right:6px">${untilText(end)} · ${hm(durMin)}</span></div></div>`}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${cfg().limits.map(l => `<span class="chip mute">${fav(l.sites[0])}${esc(l.name)}</span>`).join('')}</div>
     <div class="foot"><button class="btn sec" id="cx">Cancel</button><button class="btn pri" id="okf">Start</button></div>`);
-    $$('[data-m]', $('#sheet')).forEach(b => b.onclick = () => { m = +b.dataset.m; paint(); });
-    $('#cx').onclick = () => closeSheet(); $('#okf').onclick = () => { closeSheet(true); act({ type: 'focus.start', minutes: m }, { quiet: true }); };
+    const sh = $('#sheet');
+    const sg = $('#fmode', sh); if (sg) { lens(sg, $('[aria-pressed=true]', sg)); $$('button', sg).forEach(b => b.onclick = () => { mode = b.dataset.v; paint(); }); }
+    $$('[data-m]', sh).forEach(b => b.onclick = () => { m = +b.dataset.m; paint(); });
+    const fc = $('#fcust', sh); if (fc) fc.oninput = () => { const v = Number(fc.value); if (Number.isFinite(v) && v >= 0.05 && v <= 1440) { m = Math.round(v * 100) / 100; const e = endMs(); $('.lead', sh).textContent = `Blocks every limited site until ${untilText(e)} (${m < 1 ? Math.round(m * 60) + 's' : hm(m)}).`; } };
+    const fu = $('#funtil', sh); if (fu) fu.onchange = () => { if (fu.value) { hhmm = fu.value; paint(); } };
+    $('#cx').onclick = () => closeSheet();
+    $('#okf').onclick = () => {
+      closeSheet(true);
+      if (mode === 'until') {
+        const u = resolveUntil(), dm = Math.max(0.05, Math.min(1440, Math.round(((u - Date.now()) / 6e4) * 100) / 100));
+        act({ type: 'focus.start', minutes: dm, until: u }, { quiet: true });
+      } else {
+        act({ type: 'focus.start', minutes: Math.max(0.05, Math.min(1440, m)) }, { quiet: true });
+      }
+    };
   };
   paint();
 }
 
 function openLimit(l) {
   const ed = !!l, fixedSites = ed && !can('limit.sites');
-  const f = ed ? { name: l.name, sites: [...l.sites], mins: l.minutes, kind: 'time', days: [...l.days] } : { name: '', sites: [], mins: 30, kind: 'time', days: [0, 1, 2, 3, 4, 5, 6] };
+  const f = ed
+    ? { name: l.name, sites: [...l.sites], mins: l.minutes, kind: 'time', days: [...l.days], sublimits: { ...(l.sublimits || {}) }, pacing: { ...PACING_PRESETS.off, ...(l.pacing || {}) } }
+    : { name: '', sites: [], mins: 30, kind: 'time', days: [0, 1, 2, 3, 4, 5, 6], sublimits: {}, pacing: { ...PACING_PRESETS.off } };
+  const pacingPresetKey = p => {
+    if (!p.enabled) return 'off';
+    for (const [k, v] of Object.entries(PACING_PRESETS)) {
+      if (k !== 'off' && v.graceMinutes === p.graceMinutes && v.rampMinutes === p.rampMinutes && v.maxMultiplier === p.maxMultiplier && v.cooldownMinutes === p.cooldownMinutes && v.breakMinutes === p.breakMinutes) return k;
+    }
+    return 'custom';
+  };
   const sugg = q => POPULAR.filter(d => !f.sites.includes(d) && (!q || d.includes(q) || name(d).toLowerCase().includes(q))).slice(0, 10);
   const paint = () => {
+    const pKey = pacingPresetKey(f.pacing);
     openSheet(`<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2>${ed ? 'Edit limit' : 'New limit'}</h2>${ed ? '' : seg('kind', [['time', 'Time limit'], ['block', 'Always block']], f.kind, 'Kind')}</div>
     ${fixedSites ? `<div class="fld"><div class="lb">${f.sites.length > 1 ? 'Sites, sharing one daily timer' : 'Site'}</div><div style="display:flex;gap:6px;flex-wrap:wrap">${f.sites.map(d => `<span class="chip mute">${fav(d)}${esc(d)}</span>`).join('')}</div></div>` : `<div class="fld"><label for="site">Sites</label><div class="input" id="sbox">${f.sites.map((d, i) => `<span class="pill">${fav(d)}${esc(d)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(d)}">×</button></span>`).join('')}<input id="site" placeholder="${f.sites.length ? 'Add another' : 'Type a site, like youtube.com'}" autocomplete="off" spellcheck="false" autocapitalize="off"></div><div class="sug" id="sug">${sugg('').map(d => `<button type="button" class="lg" data-s="${d}">${fav(d)}${esc(name(d))}</button>`).join('')}</div>${f.sites.length > 1 ? `<span class="k">${can('limit.group') ? 'These sites share one daily timer.' : 'Each site gets its own limit.'}</span>` : ''}</div>`}
     ${f.kind === 'time' ? `<div class="fld"><div class="lb" style="display:flex;justify-content:space-between"><span>Time per day</span><b id="mv" style="font-size:20px;color:var(--ink)">${hm(f.mins)}</b></div><div class="range"><input type="range" id="mins" min="5" max="240" step="5" value="${Math.min(240, f.mins)}" aria-label="Minutes per day" style="--p:${(Math.min(240, f.mins) - 5) / 235 * 100}%"></div><div class="sug">${[15, 30, 45, 60, 90, 120].map(m => `<button type="button" class="np lg" data-p="${m}" aria-pressed="${m === f.mins}">${hm(m)}</button>`).join('')}</div></div>
+    ${f.sites.length > 1 ? `<div class="fld"><div class="lb">Sub-limits inside this group</div><span class="k">Optional daily cap per site inside ${hm(f.mins)}.</span><div class="rows glass" style="margin-top:4px">${f.sites.map(d => { const v = f.sublimits[d]; return `<div class="row" style="min-height:44px;padding:8px 12px">${fav(d)}<div class="t"><b>${esc(name(d))}</b></div><select class="plain" data-sub="${esc(d)}"><option value="">No cap</option>${[5, 10, 15, 20, 30, 45, 60, 90].filter(x => x <= f.mins).map(x => `<option value="${x}" ${v === x ? 'selected' : ''}>Max ${hm(x)}</option>`).join('')}${v && ![5, 10, 15, 20, 30, 45, 60, 90].includes(v) ? `<option value="${v}" selected>Max ${hm(v)}</option>` : ''}</select></div>`; }).join('')}</div></div>` : ''}
+    <div class="fld"><div class="lb">Continuous session pace</div><span class="k">Burn budget faster during long non-stop sessions so short breaks keep you green.</span>
+      <div class="sug" style="margin-top:4px">${[['off', 'Off'], ['gentle', 'Gentle'], ['balanced', 'Balanced'], ['strict', 'Strict']].map(([k, lbl]) => `<button type="button" class="np lg" data-pace="${k}" aria-pressed="${pKey === k}">${lbl}</button>`).join('')}</div>
+      ${f.pacing.enabled ? `<div class="k" style="margin-top:6px">Green (1.0×): first ${f.pacing.graceMinutes}m · Ramps to ${f.pacing.maxMultiplier.toFixed(1)}× by ${f.pacing.graceMinutes + f.pacing.rampMinutes}m · Resets after ${f.pacing.cooldownMinutes}m break${f.pacing.breakMinutes ? ` · ${f.pacing.breakMinutes}m pause at max` : ''}.</div>
+      <details class="adv" style="margin-top:4px"><summary style="margin-top:4px">Fine-tune pace</summary>
+        <div class="rows glass" style="margin-top:8px">
+          <div class="row" style="padding:8px 12px"><div class="t"><b>Green zone</b><span>1.0× straight minutes</span></div><select class="plain" id="pgrace">${[5, 10, 15, 20, 30, 45].map(v => `<option value="${v}" ${v === f.pacing.graceMinutes ? 'selected' : ''}>${v}m</option>`).join('')}</select></div>
+          <div class="row" style="padding:8px 12px"><div class="t"><b>Ramp window</b><span>Minutes to reach max pace</span></div><select class="plain" id="pramp">${[10, 15, 20, 30, 45].map(v => `<option value="${v}" ${v === f.pacing.rampMinutes ? 'selected' : ''}>${v}m</option>`).join('')}</select></div>
+          <div class="row" style="padding:8px 12px"><div class="t"><b>Max burn rate</b><span>Speed past ${f.pacing.graceMinutes + f.pacing.rampMinutes}m straight</span></div><select class="plain" id="pmult">${[1.5, 1.75, 2.0, 2.5, 3.0, 4.0].map(v => `<option value="${v}" ${v === f.pacing.maxMultiplier ? 'selected' : ''}>${v}×</option>`).join('')}</select></div>
+          <div class="row" style="padding:8px 12px"><div class="t"><b>Break to reset</b><span>Minutes off site back to 1.0×</span></div><select class="plain" id="pcool">${[5, 10, 15, 20, 30].map(v => `<option value="${v}" ${v === f.pacing.cooldownMinutes ? 'selected' : ''}>${v}m</option>`).join('')}</select></div>
+          <div class="row" style="padding:8px 12px"><div class="t"><b>Forced pause at max</b><span>Auto-lock briefly at red zone</span></div><select class="plain" id="pbrk">${[0, 5, 10, 15].map(v => `<option value="${v}" ${v === f.pacing.breakMinutes ? 'selected' : ''}>${v ? v + 'm break' : 'Off'}</option>`).join('')}</select></div>
+        </div>
+      </details>` : ''}
+    </div>
     ${can('limit.days') ? `<div class="fld"><div class="lb">Days</div><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-d="${d}" aria-pressed="${f.days.includes(d)}" aria-label="${DAYS[d]}">${DAYS[d][0]}</button>`).join('')}</div></div>` : ''}
     ${can('limit.name') ? `<details class="adv"><summary>Name</summary><div class="input" style="margin-top:10px"><input id="lname" value="${esc(f.name)}" placeholder="${esc(f.sites[0] ? name(f.sites[0]) : 'Automatic')}" maxlength="40" style="font-size:14px"></div></details>` : ''}` : '<p class="lead" style="margin-top:16px">These sites will not open in any browser.</p>'}
     ${ed && level() !== 'off' ? `<p class="k" style="margin:14px 0 0">${esc(M()?.limitNote || `Less time applies now. More time or removing it follows your ${LEVEL[level()].t} commitment.`)}</p>` : ''}
@@ -439,8 +515,15 @@ function openLimit(l) {
     $$('.seg', sh).forEach(sg => { lens(sg, $('[aria-pressed=true]', sg)); $$('button', sg).forEach(b => b.onclick = () => { f.kind = b.dataset.v; paint(); }); });
     const bindS = () => $$('[data-s]', sh).forEach(b => b.onclick = () => { f.sites.push(b.dataset.s); paint(); });
     bindS();
-    $$('[data-rm]', sh).forEach(b => b.onclick = () => { f.sites.splice(+b.dataset.rm, 1); paint(); });
+    $$('[data-rm]', sh).forEach(b => b.onclick = () => { const removed = f.sites.splice(+b.dataset.rm, 1)[0]; delete f.sublimits[removed]; paint(); });
     $$('[data-p]', sh).forEach(b => b.onclick = () => { f.mins = +b.dataset.p; paint(); });
+    $$('[data-sub]', sh).forEach(sel => sel.onchange = () => { const d = sel.dataset.sub; if (sel.value) f.sublimits[d] = +sel.value; else delete f.sublimits[d]; });
+    $$('[data-pace]', sh).forEach(b => b.onclick = () => { f.pacing = { ...PACING_PRESETS[b.dataset.pace] }; paint(); });
+    const pg = $('#pgrace', sh); if (pg) pg.onchange = () => { f.pacing.graceMinutes = +pg.value; paint(); };
+    const pr = $('#pramp', sh); if (pr) pr.onchange = () => { f.pacing.rampMinutes = +pr.value; paint(); };
+    const pm = $('#pmult', sh); if (pm) pm.onchange = () => { f.pacing.maxMultiplier = +pm.value; paint(); };
+    const pc = $('#pcool', sh); if (pc) pc.onchange = () => { f.pacing.cooldownMinutes = +pc.value; paint(); };
+    const pb = $('#pbrk', sh); if (pb) pb.onchange = () => { f.pacing.breakMinutes = +pb.value; paint(); };
     $$('[data-d]', sh).forEach(b => b.onclick = () => { const d = +b.dataset.d; f.days = f.days.includes(d) ? f.days.filter(x => x !== d) : [...f.days, d]; b.setAttribute('aria-pressed', f.days.includes(d)); });
     const r = $('#mins'); if (r) r.oninput = () => { f.mins = +r.value; $('#mv').textContent = hm(f.mins); r.style.setProperty('--p', (f.mins - 5) / 235 * 100 + '%'); $$('[data-p]', sh).forEach(b => b.setAttribute('aria-pressed', +b.dataset.p === f.mins)); };
     const ln = $('#lname'); if (ln) ln.oninput = () => { f.name = ln.value; };
@@ -461,13 +544,17 @@ function openLimit(l) {
         for (const d of f.sites) if (!cfg().blocked.some(b => b.domain === d)) await api.command({ type: 'block.add', domain: d });
         toast(`${f.sites.length === 1 ? f.sites[0] : f.sites.length + ' sites'} blocked`); await refresh(); return go('blocked');
       }
+      const cleanSub = {};
+      for (const d of f.sites) if (f.sublimits[d] != null) cleanSub[d] = Math.min(f.mins, f.sublimits[d]);
       const nm = f.name.trim();
-      if (!ed) return act({ type: 'limit.add', sites: f.sites, minutes: f.mins, days: f.days, name: nm || undefined }, { ok: `${nm || name(f.sites[0])}: ${hm(f.mins)} a day` });
+      if (!ed) return act({ type: 'limit.add', sites: f.sites, minutes: f.mins, days: f.days, name: nm || undefined, sublimits: cleanSub, pacing: f.pacing }, { ok: `${nm || name(f.sites[0])}: ${hm(f.mins)} a day` });
       const cmd = { type: 'limit.update', id: l.id };
       if (nm && nm !== l.name) cmd.name = nm;
       if (f.mins !== l.minutes) cmd.minutes = f.mins;
       if (f.sites.join() !== l.sites.join()) cmd.sites = f.sites;
       if ([...f.days].sort().join() !== [...l.days].sort().join()) cmd.days = f.days;
+      if (JSON.stringify(cleanSub) !== JSON.stringify(l.sublimits || {})) cmd.sublimits = cleanSub;
+      if (JSON.stringify(f.pacing) !== JSON.stringify(l.pacing || PACING_PRESETS.off)) cmd.pacing = f.pacing;
       if (Object.keys(cmd).length === 2) return;
       act(cmd, { ok: 'Saved' });
     };

@@ -181,7 +181,8 @@ class Tray : IDisposable
                     var l = (Dictionary<string, object>)o;
                     if (!(bool)l["applies"]) continue;
                     int left = (int)(Convert.ToDouble(l["leftSec"]) / 60);
-                    string v = (string)l["status"] == "off" ? "done for today" : left >= 60 ? (left / 60) + "h " + (left % 60) + "m left" : left + "m left";
+                    string stName = (string)l["status"];
+                    string v = stName == "off" ? "done for today" : stName == "cooldown" ? "break" : left >= 60 ? (left / 60) + "h " + (left % 60) + "m left" : left + "m left";
                     next.Add(l["name"] + " — " + v);
                     if (next.Count >= 8) break;
                 }

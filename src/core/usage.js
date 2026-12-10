@@ -9,12 +9,12 @@ function day(usage, key) {
 }
 
 /** Count `seconds` of time on `site` toward each limit in limitIds. */
-export function addUsage(usage, { now, resetHour, site, limitIds, seconds }) {
+export function addUsage(usage, { now, resetHour, site, limitIds = [], seconds, countHour = true }) {
   if (!(seconds > 0)) return usage;
   const d = day(usage, dayKey(now, resetHour));
   for (const id of limitIds) d.limits[id] = (d.limits[id] || 0) + seconds;
   if (site) d.sites[site] = (d.sites[site] || 0) + seconds;
-  d.hours[new Date(now).getHours()] += seconds;
+  if (countHour) d.hours[new Date(now).getHours()] += seconds;
   return usage;
 }
 

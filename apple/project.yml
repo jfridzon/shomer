@@ -1,0 +1,164 @@
+name: Shomer
+options:
+  bundleIdPrefix: io.github.jfridzon
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  ShomeriOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - ShomeriOS
+      - Shared
+      - Assets/iOS/Assets.xcassets
+    info:
+      path: ShomeriOS/Info.plist
+      properties:
+        CFBundleDisplayName: Shomer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSSupportsLiveActivities: true
+        ITSAppUsesNonExemptEncryption: false
+        ShomerAppGroup: $(SHOMER_APP_GROUP)
+        NSCameraUsageDescription: Shomer uses the camera to scan your computer's pairing QR code.
+        NSLocalNetworkUsageDescription: Shomer talks directly to your computer on the same Wi-Fi to sync time limits and Focus.
+        NSBonjourServices: [_shomer._tcp]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: io.github.jfridzon.shomer
+            CFBundleURLSchemes: [shomer]
+    entitlements:
+      path: ShomeriOS/ShomeriOS.entitlements
+      properties:
+        com.apple.security.application-groups: [$(SHOMER_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SHOMER_IOS_BUNDLE_ID)
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+    dependencies:
+      - target: ShomerWidgets
+
+  ShomerWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - ShomerWidgets
+      - Shared
+      - Assets/Widgets/Assets.xcassets
+    info:
+      path: ShomerWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Shomer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        ShomerAppGroup: $(SHOMER_APP_GROUP)
+    entitlements:
+      path: ShomerWidgets/ShomerWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [$(SHOMER_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SHOMER_IOS_BUNDLE_ID).widgets
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME: WidgetBackground
+        SKIP_INSTALL: YES
+
+  ShomerMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - ShomerMac
+      - Shared
+      - path: Assets/macOS/AppIcon.icns
+        buildPhase: resources
+      - path: Assets/macOS/menubar.png
+        buildPhase: resources
+      - path: Assets/macOS/menubar@2x.png
+        buildPhase: resources
+    info:
+      path: ShomerMac/Info.plist
+      properties:
+        CFBundleName: Shomer
+        CFBundleDisplayName: Shomer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleIconFile: AppIcon
+        LSApplicationCategoryType: public.app-category.productivity
+        NSHighResolutionCapable: true
+        NSAppleEventsUsageDescription: Shomer reads the address of the browser tab in front to count time on sites you limit, and sends a blocked tab to Shomer's page.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: io.github.jfridzon.shomer
+            CFBundleURLSchemes: [shomer]
+    settings:
+      base:
+        PRODUCT_NAME: Shomer
+        PRODUCT_BUNDLE_IDENTIFIER: $(SHOMER_MAC_BUNDLE_ID)
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: NO
+        COMBINE_HIDPI_IMAGES: YES
+    entitlements:
+      path: ShomerMac/ShomerMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+
+  ShomerTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - Tests
+    dependencies:
+      - target: ShomeriOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SHOMER_IOS_BUNDLE_ID).tests
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  ShomeriOS:
+    build:
+      targets:
+        ShomeriOS: all
+    test:
+      targets:
+        - ShomerTests
+    run:
+      config: Debug
+    archive:
+      config: Release
+  ShomerMac:
+    build:
+      targets:
+        ShomerMac: all
+    run:
+      config: Debug
+    archive:
+      config: Release

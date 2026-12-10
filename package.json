@@ -21,7 +21,9 @@
     "dev": "node scripts/dev.js",
     "demo": "node scripts/build-pages.js && node scripts/serve-static.js _site",
     "build:site": "node scripts/build-pages.js",
-    "build:mac": "sh mac/build.sh",
+    "build:mac": "sh apple/scripts/build-mac.sh",
+    "build:mac-legacy": "sh mac/build.sh",
+    "build:windows": "node scripts/build-windows.mjs",
     "screenshots": "node scripts/screenshots.mjs",
     "check:qr": "sh scripts/check-qr.sh"
   }

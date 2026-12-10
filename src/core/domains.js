@@ -46,6 +46,14 @@ export function matches(host, domain) {
   return host === domain || host.endsWith('.' + domain);
 }
 
+/** True when URL is a YouTube Shorts or /source/ path (not general youtube.com). */
+export function isShortsURL(input) {
+  if (typeof input !== 'string') return false;
+  const h = hostOf(input);
+  if (!h || !matches(h, 'youtube.com')) return false;
+  return /\/(shorts|source)(\/|$|\?|#)/i.test(input);
+}
+
 /** "netflix.com" -> "Netflix"; unknown domains get their first label, capitalized. */
 export function siteName(domain) {
   if (KNOWN[domain]) return KNOWN[domain];

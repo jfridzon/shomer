@@ -52,14 +52,29 @@ export async function sample() {
   return { app: f.name, bundle: f.id, browser: isBrowser(f.id), url, idle, media };
 }
 
-/** Send the front tab of this browser to the "blocked" page. */
+/** Send the front tab of this browser to the "blocked" page (skipping if already there so it never double-loads). */
 export async function redirect(s, to) {
   const id = s.bundle;
-  const script = CHROMIUM[id] ? `tell application id "${id}" to set URL of active tab of front window to "${q(to)}"`
-    : SAFARI[id] ? `tell application id "${id}" to set URL of front document to "${q(to)}"` : null;
+  const script = CHROMIUM[id]
+    ? `tell application id "${id}"
+         set cur to URL of active tab of front window
+         if cur does not start with "http://127.0.0.1:" and cur does not start with "http://localhost:" and cur does not contain "/blocked" then
+           set URL of active tab of front window to "${q(to)}"
+         end if
+       end tell`
+    : SAFARI[id]
+      ? `tell application id "${id}"
+           set cur to URL of front document
+           if cur does not start with "http://127.0.0.1:" and cur does not start with "http://localhost:" and cur does not contain "/blocked" then
+             set URL of front document to "${q(to)}"
+           end if
+         end tell`
+      : null;
   if (script) await osa(script);
 }
 
 export async function notify(text) {
+  // Native macOS notifications are delivered by Shomer.app (UNUserNotificationCenter) unless opted out.
+  if (process.env.SHOMER_NATIVE_NOTIFY !== '0') return;
   await osa(`display notification "${q(text)}" with title "Shomer"`);
 }

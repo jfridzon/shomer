@@ -12,8 +12,19 @@ export function sample(now) {
   const c = defaultConfig();
   c.setupDone = true;
   c.deviceName = /Win/.test(navigator.platform) ? 'Surface Laptop' : 'MacBook Pro';
-  const L = (name, sites, minutes, days = [0, 1, 2, 3, 4, 5, 6]) => ({ id: newId('l'), name, sites, minutes, days });
-  c.limits = [L('Streaming', ['netflix.com', 'disneyplus.com'], 90), L('Twitch', ['twitch.tv'], 45), L('YouTube', ['youtube.com'], 60), L('Instagram', ['instagram.com'], 30), L('Reddit', ['reddit.com'], 30, [1, 2, 3, 4, 5])];
+  const L = (name, sites, minutes, days = [0, 1, 2, 3, 4, 5, 6], extra = {}) => ({ id: newId('l'), name, sites, minutes, days, ...extra });
+  c.limits = [
+    L('Streaming', ['netflix.com', 'disneyplus.com'], 90, [0, 1, 2, 3, 4, 5, 6], { sublimits: { 'disneyplus.com': 30 } }),
+    L('Twitch', ['twitch.tv'], 45),
+    L('YouTube', ['youtube.com'], 60, [0, 1, 2, 3, 4, 5, 6], {
+      pacing: { enabled: true, graceMinutes: 15, rampMinutes: 20, maxMultiplier: 2.5, cooldownMinutes: 10, breakMinutes: 0 },
+    }),
+    L('Social', ['instagram.com', 'threads.net'], 45, [0, 1, 2, 3, 4, 5, 6], {
+      sublimits: { 'instagram.com': 20 },
+      pacing: { enabled: true, graceMinutes: 12, rampMinutes: 18, maxMultiplier: 2.0, cooldownMinutes: 10, breakMinutes: 0 },
+    }),
+    L('Reddit', ['reddit.com'], 30, [1, 2, 3, 4, 5]),
+  ];
   c.blocked = [{ id: newId('b'), domain: 'tiktok.com', on: true, window: null }, { id: newId('b'), domain: 'espn.com', on: true, window: { days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00' } }];
   c.quiet = { on: true, from: '23:00', to: '07:00' };
   c.phones = [{ id: newId('ph'), name: 'Pixel 9', pairedAt: now - 9 * D, lastSeen: now - 12e3 }];
@@ -35,7 +46,7 @@ export function sample(now) {
     }
   }
   // today, so far
-  const today = [[0, 64], [1, 44.2], [2, 12], [3, 30], [4, 8]];
+  const today = [[0, 64], [1, 44.2], [2, 12], [3, 16], [4, 8]];
   for (const [i, m] of today) addUsage(u, { now: now - 3600e3, resetHour: 4, site: c.limits[i].sites[0], limitIds: [c.limits[i].id], seconds: m * 60 });
   const ev = [
     { t: now - 40 * 6e4, kind: 'blocked', text: 'instagram.com', host: 'instagram.com', reason: 'limit' },

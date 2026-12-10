@@ -9,13 +9,55 @@ export const LEVELS = {
 };
 export const LEVEL_ORDER = ['off', 'firm', 'locked'];
 
+export const PACING_PRESETS = {
+  off:      { label: 'Off',      enabled: false, graceMinutes: 15, rampMinutes: 20, maxMultiplier: 2.5,  cooldownMinutes: 10, breakMinutes: 0 },
+  gentle:   { label: 'Gentle',   enabled: true,  graceMinutes: 20, rampMinutes: 25, maxMultiplier: 1.75, cooldownMinutes: 10, breakMinutes: 0 },
+  balanced: { label: 'Balanced', enabled: true,  graceMinutes: 15, rampMinutes: 20, maxMultiplier: 2.5,  cooldownMinutes: 10, breakMinutes: 0 },
+  strict:   { label: 'Strict',   enabled: true,  graceMinutes: 10, rampMinutes: 15, maxMultiplier: 3.0,  cooldownMinutes: 15, breakMinutes: 10 },
+};
+
+export function defaultPacing() {
+  return { ...PACING_PRESETS.off };
+}
+
+const clamp = (n, lo, hi, fallback) => {
+  const x = Number(n);
+  return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : fallback;
+};
+
+export function normalizePacing(p) {
+  const d = defaultPacing();
+  if (!p || typeof p !== 'object') return d;
+  return {
+    enabled: !!p.enabled,
+    graceMinutes: Math.round(clamp(p.graceMinutes, 1, 120, d.graceMinutes)),
+    rampMinutes: Math.round(clamp(p.rampMinutes, 1, 120, d.rampMinutes)),
+    maxMultiplier: Math.round(clamp(p.maxMultiplier, 1, 5, d.maxMultiplier) * 20) / 20,
+    cooldownMinutes: Math.round(clamp(p.cooldownMinutes, 1, 60, d.cooldownMinutes)),
+    breakMinutes: Math.round(clamp(p.breakMinutes, 0, 60, d.breakMinutes)),
+  };
+}
+
+export function normalizeSublimits(sub, sites, maxMinutes) {
+  if (!sub || typeof sub !== 'object') return {};
+  const set = new Set(sites || []);
+  const out = {};
+  for (const [k, v] of Object.entries(sub)) {
+    const d = String(k).trim().toLowerCase().replace(/^www\./, '');
+    if (!set.has(d)) continue;
+    const m = Math.round(Number(v));
+    if (Number.isFinite(m) && m >= 1) out[d] = Math.min(maxMinutes, m);
+  }
+  return out;
+}
+
 export function defaultConfig() {
   return {
     version: 1,
     setupDone: false,
     deviceName: 'This computer',
     resetHour: 4,
-    limits: [],          // {id, name, sites[], minutes, days[]}
+    limits: [],          // {id, name, sites[], minutes, days[], sublimits{}, pacing{}}
     blocked: [],         // {id, domain, on, window: null | {days, from, to}}
     quiet: { on: false, from: '23:00', to: '07:00' },
     adult: { on: false },
@@ -39,7 +81,18 @@ export function normalizeConfig(c) {
   if (!LEVELS[out.commitment.level]) out.commitment.level = 'off';
   out.sync = { ...d.sync, ...(out.sync || {}) };
   for (const k of ['limits', 'blocked', 'bonus', 'pending', 'phones']) if (!Array.isArray(out[k])) out[k] = [];
-  out.limits = out.limits.map(l => ({ days: ALL_DAYS, ...l, sites: [...new Set(l.sites || [])] }));
+  out.limits = out.limits.map(l => {
+    const cleanSites = [...new Set(l.sites || [])];
+    const mins = Math.max(1, Math.round(Number(l.minutes) || 30));
+    return {
+      days: ALL_DAYS,
+      ...l,
+      sites: cleanSites,
+      minutes: mins,
+      sublimits: normalizeSublimits(l.sublimits, cleanSites, mins),
+      pacing: normalizePacing(l.pacing),
+    };
+  });
   return out;
 }
 

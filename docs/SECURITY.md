@@ -1,44 +1,35 @@
-# How Shomer holds up
+# Security & Commitment Model
 
-Shomer is a commitment tool: it makes the easy way around your own limits slow and deliberate. This page is honest about what that covers.
+Shomer is designed to add deliberate friction around impulsive browsing—making every weakening change slow, explicit, and resistant to accidental or hasty bypasses.
 
-## What it's built to stop
+## What Shomer enforces
 
-| Way around | What happens |
+| Action / Bypass attempt | Behavior |
 |---|---|
-| Change a limit, unblock a site, end Focus, turn off the filter | Loosening: password and 15 minutes (firm), or guardian and 24 hours (locked). Tightening is always instant. |
-| Uninstall | Same rule. The uninstaller asks the service first; if the service is stopped, it reads the saved settings and applies the same rule. |
-| Edit the hosts file | Needs admin rights, and Shomer rewrites its section within a minute. |
-| Turn off browser policies or the filter from inside the browser | Policies are managed by the system and can't be changed in browser settings. |
-| A VPN or proxy extension | Blocked from taking over the proxy while a commitment is on. |
-| Private / incognito windows | Can be turned off in Settings. |
-| Edit Shomer's settings file | Root or SYSTEM only. |
-| Kill the service | It restarts (launchd `KeepAlive`, scheduled task restart and 5-minute re-run). |
-| Kill the browser helper | Restarts with the app. Blocking doesn't depend on it, only time counting does. |
-| Guess the password | Five wrong tries lock out for ten minutes. The password is stored only as a PBKDF2 key (210,000 iterations). |
+| Lowering a limit, starting Focus, blocking a site, turning filter/pacing on | **Tightening**: takes effect immediately. |
+| Raising a limit/sub-limit/grace, unblocking, ending Focus, disabling filter, uninstalling | **Loosening**: gated under commitment (`firm`: owner password + 15m delay; `locked`: guardian password + 24h delay). |
+| Running uninstaller while a commitment is active | Refuses cleanly—asks daemon first, or verifies saved commitment state offline if daemon is stopped. |
+| Hand-editing the hosts file | Requires elevation; service reconciles its marker section every 60s. |
+| Changing managed browser blocklists or adult DNS inside browser settings | Locked via system enterprise policies (`URLBlocklist`, `WebsiteFilter`, SafeSearch, Cloudflare Family DoH). |
+| Installing VPN / proxy browser extensions to bypass rules | Browser proxy settings are locked while a commitment is active. |
+| Opening Private / Incognito windows | Can be disabled in Settings via managed browser policy. |
+| Inspecting or tampering with config files | Stored root-only (`/Library/Application Support/Shomer` on macOS) or `SYSTEM` / `Administrators` ACL (`C:\ProgramData\Shomer` on Windows). |
+| Killing the background service or browser helper | Automatically restarted (`launchd KeepAlive`, Windows Scheduled Task restart + 5-minute trigger). |
+| Brute-forcing commitment passwords | Five wrong guesses lock verification out for 10 minutes; stored solely as salted PBKDF2-SHA256 (210,000 iterations). |
 
-## What it doesn't stop
+## Honest boundaries
 
-- **An administrator who sets out to remove it.** Anyone with admin rights can stop the service and edit files by hand. That's true of every app on a computer you administer. For a commitment that holds against yourself, use a standard (non-admin) account day to day and let someone else keep the admin password, with the **locked** level and them as guardian.
-- **Browsers Shomer doesn't manage.** The hosts file blocks sites in every browser, but the adult filter, private-window rule and extension rule apply to Chrome, Edge, Brave, Arc, Dia, Vivaldi, Opera and Firefox. Safari isn't covered by the adult filter.
-- **Other devices.** Shomer manages this computer. The phone app is a remote control, not a filter for the phone.
-- **A system-wide VPN or custom DNS-over-HTTPS app** can get around the hosts file for some sites. Browser policies still block listed sites in managed browsers.
-- **Time in some browsers.** Time is counted in Safari and Chromium browsers on a Mac, and in Chromium browsers and Firefox on Windows. Elsewhere (Firefox on a Mac, other apps) a site is still blocked when its time is up or it's on the list, but time spent there isn't counted.
+- **Administrator privileges on your own computer**: Anyone holding interactive root / Administrator access can modify system files or disable daemons. For strong self-enforcement, run daily work in a standard user account and assign **locked** guardian oversight to someone else.
+- **Unrestricted alternative clients & VPNs**: System-wide VPN apps or browsers outside Chrome, Edge, Brave, Arc, Dia, Vivaldi, Opera, Firefox, and Safari may bypass some browser-level policies or time counting (hosts-file blocking still applies system-wide).
+- **Phone scope**: Shomer controls desktop browsers on Mac/Windows. `ShomeriOS` / Phone PWA acts strictly as an authenticated remote controller and status monitor.
 
-## Local API
+## Local & Remote Cryptography
 
-- The app API listens on `127.0.0.1` only and needs a random 256-bit token. Any local user can read the token (the app needs it), but loosening still needs the password, so the token alone loosens nothing under a commitment.
-- The service checks the `Host` header against `127.0.0.1:47321` and `localhost:47321`, which stops DNS-rebinding attacks from web pages.
-- The site icon route returns only images, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, and stored icons are recognized by their bytes before they're served.
-- Static files are served from four fixed folders with path-traversal checks.
+- **Local GUI API (`127.0.0.1:47321`)**: Requires a random 256-bit bearer token and enforces strict `Host` header validation (`127.0.0.1` / `localhost`) to defeat DNS-rebinding attacks. Loosenings still require password verification.
+- **Icon proxy (`/api/icon`)**: Validates magic image bytes from disk/fetch and responds with a sandboxed `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`.
+- **LAN Sync (`:47322`)**: Disabled until explicitly enabled. Requests carry HMAC-SHA256 signatures with replay-checked nonces and 15-minute validity windows.
+- **Remote GitHub Relay**: Sealed end-to-end with AES-256-GCM derived from the shared 256-bit pairing secret; password proofs derive PBKDF2 keys on-device so raw passwords never traverse the relay.
 
-## Phone
+## Vulnerability Reporting
 
-- **Pairing** shares a random 256-bit key through a QR code shown on the computer. Whoever scans it can control Shomer like the computer can, so the code is shown only on request. Removing the last paired phone retires the key; the next pairing makes a new one.
-- **Wi-Fi**: the port refuses every request until you turn Wi-Fi access on. Every read and command is signed with HMAC-SHA256 under the pairing key, carries a timestamp (15 minutes) and an id that can be used once.
-- **Away from home**: everything in the GitHub repository is AES-256-GCM encrypted with a key derived from the pairing key. GitHub sees file names and sizes, not content. Use a private repository and a fine-grained token limited to that repository's Contents.
-- **Passwords from the phone** never leave it. The phone derives the same PBKDF2 key the computer stores and sends a proof bound to that one request.
-
-## Reporting a problem
-
-Open an issue without details and ask for a private channel, or use GitHub's private vulnerability reporting on this repository.
+Open an issue without sensitive exploit details or use GitHub private vulnerability reporting on the repository.
