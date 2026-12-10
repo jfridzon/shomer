@@ -41,27 +41,29 @@
 
 <table>
   <tr>
-    <td align="center" width="55%">
+    <td align="center" width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/mac-insights-dark.png">
         <img src="docs/images/mac-insights-light.png" alt="Shomer Insights stacked daily chart and anti-binge analytics">
       </picture>
-      <br><sub><b>Insights &amp; Analytics</b> — Daily stacked breakdowns, anti-binge metrics, hourly peaks, and clean streaks.</sub>
+      <br><sub><b>Desktop · Insights &amp; Anti-Binge</b> — Daily stacked breakdowns, clean streaks, and continuous session analytics.</sub>
     </td>
-  <tr>
-    <td align="center" width="55%">
+    <td align="center" width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/mac-limits-dark.png">
         <img src="docs/images/mac-limits-light.png" alt="Shomer Limits view with shared budgets, nested sub-limits, and anti-binge pacing">
       </picture>
-      <br><sub><b>Limits, Sub-Limits &amp; Pacing</b> — Shared daily budgets, per-site inner caps, and continuous session pacing.</sub>
+      <br><sub><b>Desktop · Limits &amp; Sub-Limits</b> — Shared daily budgets, per-site inner caps, and session pacing rules.</sub>
     </td>
-    <td align="center" width="45%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.png">
-        <img src="docs/images/phone-light.png" width="230" alt="Shomer mobile app showing paired limits and Focus controls">
-      </picture>
-      <br><sub><b>Phone &amp; iOS Companion</b> — Control limits, Focus, sub-limits, and Insights from iPhone (`ShomeriOS` + Live Activities) or Android PWA.</sub>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/phone-dark.png" width="240" alt="Shomer mobile view in dark mode">
+      <br><sub><b>Mobile · Dark Mode</b> — Live budgets, pace badges, and one-tap Focus sync.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/phone-light.png" width="240" alt="Shomer mobile view in light mode">
+      <br><sub><b>Mobile · Light Mode</b> — Synchronized limits and Focus controls on iPhone &amp; Android.</sub>
     </td>
   </tr>
 </table>
