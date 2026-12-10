@@ -56,16 +56,6 @@
       <br><sub><b>Desktop · Limits &amp; Sub-Limits</b> — Shared daily budgets, per-site inner caps, and session pacing rules.</sub>
     </td>
   </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/images/phone-dark.png" width="240" alt="Shomer mobile view in dark mode">
-      <br><sub><b>Mobile · Dark Mode</b> — Live budgets, pace badges, and one-tap Focus sync.</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/images/phone-light.png" width="240" alt="Shomer mobile view in light mode">
-      <br><sub><b>Mobile · Light Mode</b> — Synchronized limits and Focus controls on iPhone &amp; Android.</sub>
-    </td>
-  </tr>
 </table>
 
 ---
