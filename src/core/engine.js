@@ -110,6 +110,14 @@ export class Engine {
     let st = computeState(c, this.usage, now, this.runtime());
 
     const s = this.sample;
+    const sb = this.store.read('sandbox', null);
+    if (c.setupDone && dt > 0 && s && s.app && now - s.at < SAMPLE_FRESH_MS && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia) && sb && Array.isArray(sb.apps)) {
+      const appCfg = sb.apps.find(a => a.name.toLowerCase() === s.app.toLowerCase());
+      if (appCfg && appCfg.minutes > 0) {
+        addUsage(this.usage, { now, resetHour: c.resetHour, site: `app:${appCfg.name.toLowerCase()}`, limitIds: [], seconds: dt, countHour: false });
+        this.usageDirty = true;
+      }
+    }
     const active = c.setupDone && dt > 0 && s && s.host && now - s.at < SAMPLE_FRESH_MS && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia) && !blockFor(st, s.host);
     const activeIds = active ? new Set(limitsFor(c, s.host)) : new Set();
 
