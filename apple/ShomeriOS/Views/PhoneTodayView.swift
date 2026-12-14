@@ -175,21 +175,11 @@ struct PhoneTodayView: View {
                         }
                     }
 
-                    HStack(spacing: 8) {
-                        Button("15 min less") {
-                            let next = max(15, lim.minutes - 15)
-                            Task { await store.act(.limitUpdate(id: lim.id, minutes: next), ok: "\(lim.name): \(ShomerFormat.hm(Double(next))) a day") }
-                        }
-                        .buttonStyle(.bordered)
-                        .frame(maxWidth: .infinity)
-                        .disabled(lim.minutes <= 15)
-
-                        Button("+15 min today") {
-                            Task { await store.act(.limitExtend(id: lim.id, minutes: 15), ok: "15 more minutes today") }
-                        }
-                        .buttonStyle(.bordered)
-                        .frame(maxWidth: .infinity)
+                    Button("+15 min today") {
+                        Task { await store.act(.limitExtend(id: lim.id, minutes: 15), ok: "15 more minutes today") }
                     }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
                 }
                 .padding(.top, 4)
             }

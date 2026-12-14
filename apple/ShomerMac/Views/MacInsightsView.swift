@@ -169,16 +169,11 @@ public struct MacInsightsView: View {
         let delta = Int((recentAvg - prevAvg).rounded())
         let deltaText = delta == 0 ? "Steady vs prior" : (delta < 0 ? "↓ \(ShomerFormat.hm(Double(-delta)))/day" : "↑ \(ShomerFormat.hm(Double(delta)))/day")
 
-        let withinDays = (0..<period).filter { dayWithinLimits(historyIdx: 28 - period + $0) }.count
-        let pct = Int((Double(withinDays) / Double(max(1, period)) * 100).rounded())
         let streak = currentCleanStreak()
-        let blockedCount = snap.events.filter { $0.kind == "blocked" }.count
 
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 12)], spacing: 12) {
             statCard(title: "Daily average", value: ShomerFormat.hm(avg), foot: deltaText, footColor: delta <= 0 ? ShomerColors.ok : ShomerColors.warn)
-            statCard(title: "Within limits", value: "\(withinDays) of \(period)d", foot: "\(pct)% on target", footColor: pct >= 70 ? ShomerColors.ok : .secondary)
             statCard(title: "Clean streak", value: "\(streak) \(streak == 1 ? "day" : "days")", foot: "Consecutive under limit", footColor: streak > 0 ? ShomerColors.accent : .secondary)
-            statCard(title: "Blocked visits", value: "\(blockedCount)", foot: "Recorded interceptions", footColor: .secondary)
         }
     }
 

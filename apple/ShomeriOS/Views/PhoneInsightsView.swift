@@ -25,16 +25,11 @@ struct PhoneInsightsView: View {
                     let sr = buildSeries()
                     let totals = (0..<7).map { i in sr.reduce(0) { $0 + $1.values[i] } }
                     let avg = Double(totals.reduce(0, +)) / 7.0
-                    let within = (0..<7).filter { i in
-                        snap.config.limits.allSatisfy { ((snap.history[$0.id] ?? []).suffix(7).dropFirst(i).first ?? 0) <= $0.minutes }
-                    }.count
                     let streak = currentCleanStreak()
 
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         statCard(title: "Daily average", value: ShomerFormat.hm(avg))
-                        statCard(title: "Within limits", value: "\(within) of 7 days")
                         statCard(title: "Clean streak", value: "\(streak) \(streak == 1 ? "day" : "days")")
-                        statCard(title: "Blocked visits", value: "\(snap.events.filter { $0.kind == "blocked" }.count)")
                     }
 
                     if mode == "daily" {
