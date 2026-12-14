@@ -77,10 +77,20 @@ export class Engine {
       if (!last || now - last.t > 60000) this.event('blocked', why.domain, { host: why.domain, reason: why.reason });
     }
     const notes = this.notes; this.notes = [];
-    if (!why && host && this.config.blockShorts !== false && isShortsURL(s.url || '')) {
-      return { block: null, redirect: 'https://www.youtube.com/', notes };
+    const sb = this.store.read('sandbox', null);
+    let killApp = null;
+    if (sb && Array.isArray(sb.apps) && this.sample.app) {
+      const appCfg = sb.apps.find(a => a.name.toLowerCase() === this.sample.app.toLowerCase() || (s.bundle && a.bundle === s.bundle));
+      if (appCfg && appCfg.minutes > 0) {
+        const day = this.usage.days[st.dayKey]?.bySite || {};
+        const usedSec = day[`app:${appCfg.name.toLowerCase()}`] || 0;
+        if (st.focus || usedSec >= appCfg.minutes * 60) killApp = appCfg.name;
+      }
     }
-    return { block: why, notes };
+    if (!why && host && this.config.blockShorts !== false && isShortsURL(s.url || '')) {
+      return { block: null, redirect: 'https://www.youtube.com/', killApp, notes };
+    }
+    return { block: why, killApp, notes };
   }
 
   /** Read-only check for /blocked to know whether the active block has lifted (without logging visits). */

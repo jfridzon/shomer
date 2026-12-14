@@ -105,6 +105,12 @@ async function loop() {
         await P.redirect(s, r.redirect);
         await wait(1200);
       }
+      if (r.killApp && process.platform === 'darwin') {
+        logAgent(`sandbox-quit ${r.killApp}`);
+        try { const { execFile } = await import('node:child_process'); execFile('osascript', ['-e', `tell application "${r.killApp.replace(/"/g, '')}" to quit`]); } catch {}
+        await P.notify(`${r.killApp} daily sandbox limit reached.`);
+        await wait(3000);
+      }
       for (const n of r.notes || []) await P.notify(n);
     } catch { await wait(4000); }
     await wait(s && s.browser ? 1500 : 4000);
