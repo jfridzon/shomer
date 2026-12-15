@@ -1,9 +1,10 @@
 // Regenerates docs/images/*.png with purely synthetic demo data (zero personal data):
-//   - Native macOS Shomer.app (Dark Today, Dark Insights, Light Insights)
-//   - Native iOS ShomeriOS in booted Simulator (Dark Today, Dark Insights) when available
-//   - Interactive /blocked landing page (Dark & Light)
-//   - Mobile Phone PWA (Dark & Light)
-// Usage: node scripts/screenshots.mjs
+//   - Native macOS Shomer.app: Today, Insights, Limits, light and dark (build it first: npm run build:mac)
+//   - Native iOS ShomeriOS in the booted Simulator: Today, Limits, Insights, light and dark, when
+//     apple/build/ios-sim has a simulator build (see apple/README.md)
+//   - with --web: the phone web app and the /blocked page (not used by the README any more)
+// While capturing, a fake browser helper keeps a YouTube video in front so the live timer has something to show.
+// Usage: node scripts/screenshots.mjs [--web] [--no-sim] [--keep]   (--keep leaves the demo service running)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,7 +47,7 @@ try {
   const sendAgent = () => fetch(`${base}/api/agent`, {
     method: 'POST',
     headers: H,
-    body: JSON.stringify({ url: 'https://www.twitch.tv/directory', app: 'Arc', idle: 2 }),
+    body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=demo', app: 'Arc', idle: 2 }),
   }).catch(() => {});
   await sendAgent();
   agentTimer = setInterval(sendAgent, 1000);
@@ -62,6 +63,8 @@ try {
       ['app-light.png', 'light', 'today'],
       ['mac-insights-dark.png', 'dark', 'insights'],
       ['mac-insights-light.png', 'light', 'insights'],
+      ['mac-limits-dark.png', 'dark', 'limits'],
+      ['mac-limits-light.png', 'light', 'limits'],
     ];
     for (const [file, appearance, tab] of macShots) {
       await sendAgent();
@@ -83,7 +86,7 @@ try {
 
   // Capture Phone PWA first while Focus is off, then enable Focus for interactive /blocked screenshots
   const pair = b64url(new TextEncoder().encode(JSON.stringify({ k: c.sync.pairKey, n: c.deviceName, p: 'mac', l: `http://127.0.0.1:${LAN}` })));
-  const phoneShots = [
+  const phoneShots = !process.argv.includes('--web') ? [] : [
     ['phone-light.png', `http://127.0.0.1:${LAN}/phone/#p=${pair}`, 390, 844, 'light', 7],
     ['phone-dark.png', `http://127.0.0.1:${LAN}/phone/#p=${pair}`, 390, 844, 'dark', 7],
   ];
@@ -97,32 +100,36 @@ try {
     try {
       const booted = execFileSync('xcrun', ['simctl', 'list', 'devices', 'booted'], { encoding: 'utf8' });
       if (booted.includes('(Booted)')) {
-        execFileSync('xcrun', ['simctl', 'ui', 'booted', 'appearance', 'dark'], { stdio: 'ignore' });
-        try { execFileSync('xcrun', ['simctl', 'terminate', 'booted', 'io.github.jfridzon.shomer'], { stdio: 'ignore' }); } catch {}
-        execFileSync('xcrun', ['simctl', 'install', 'booted', simApp], { stdio: 'ignore' });
-        execFileSync('xcrun', ['simctl', 'launch', 'booted', 'io.github.jfridzon.shomer'], {
-          env: { ...process.env, SIMCTL_CHILD_SHOMER_TAB: 'today', SIMCTL_CHILD_SHOMER_SIM_PAIR: `#p=${pair}` },
-          stdio: 'ignore',
-        });
-        await wait(3200);
-        execFileSync('xcrun', ['simctl', 'io', 'booted', 'screenshot', path.join(outDir, 'ios-today.png')], { stdio: 'ignore' });
-        console.log(`Captured ${path.join(outDir, 'ios-today.png')}`);
-
-        try { execFileSync('xcrun', ['simctl', 'terminate', 'booted', 'io.github.jfridzon.shomer'], { stdio: 'ignore' }); } catch {}
-        execFileSync('xcrun', ['simctl', 'launch', 'booted', 'io.github.jfridzon.shomer'], {
-          env: { ...process.env, SIMCTL_CHILD_SHOMER_TAB: 'insights', SIMCTL_CHILD_SHOMER_SIM_PAIR: `#p=${pair}` },
-          stdio: 'ignore',
-        });
-        await wait(2800);
-        execFileSync('xcrun', ['simctl', 'io', 'booted', 'screenshot', path.join(outDir, 'ios-insights.png')], { stdio: 'ignore' });
-        console.log(`Captured ${path.join(outDir, 'ios-insights.png')}`);
+        const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { stdio: 'ignore' });
+        sim('status_bar', 'booted', 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100', '--cellularBars', '4', '--wifiBars', '3');
+        sim('install', 'booted', simApp);
+        for (const mode of ['light', 'dark']) {
+          sim('ui', 'booted', 'appearance', mode);
+          for (const tab of ['today', 'limits', 'insights']) {
+            try { sim('terminate', 'booted', 'io.github.jfridzon.shomer'); } catch {}
+            execFileSync('xcrun', ['simctl', 'launch', 'booted', 'io.github.jfridzon.shomer'], {
+              env: { ...process.env, SIMCTL_CHILD_SHOMER_TAB: tab, SIMCTL_CHILD_SHOMER_SIM_PAIR: `#p=${pair}` },
+              stdio: 'ignore',
+            });
+            await sendAgent();
+            await wait(4500);
+            const file = path.join(outDir, `ios-${tab}-${mode}.png`);
+            sim('io', 'booted', 'screenshot', file);
+            console.log(`Captured ${file}`);
+          }
+        }
       }
     } catch (e) {
       console.error('Simulator capture skipped:', e.message);
     }
   }
 
+  if (process.argv.includes('--keep')) {
+    console.log(`Demo service left running on ${base} (data ${root}). Ctrl-C to stop.`);
+    await new Promise(() => {});
+  }
   // Turn Focus on so /blocked stays active instead of redirecting via /api/blocked-status
+  if (!process.argv.includes('--web')) throw Object.assign(new Error('done'), { quiet: true });
   await cmd({ type: 'focus.start', minutes: 25 });
   const blockedPayload = {
     h: 'instagram.com',
@@ -139,6 +146,8 @@ try {
   for (const [file, url, w, h, mode, delay] of blockedShots) {
     process.stdout.write(execFileSync('swift', [path.join(repo, 'scripts/snap.swift'), url, path.join(outDir, file), String(w), String(h), mode, String(delay)], { encoding: 'utf8' }));
   }
+} catch (e) {
+  if (!e.quiet) throw e;
 } finally {
   if (agentTimer) clearInterval(agentTimer);
   svc.kill();

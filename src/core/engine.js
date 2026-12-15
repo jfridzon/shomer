@@ -281,7 +281,8 @@ export class Engine {
       heat: heat(this.usage, now, reset), top: topSites(this.usage, now, reset, 7),
       events: this.events.slice(0, events), pending: c.pending.map(({ secrets, cmd, ...p }) => ({ ...p, type: cmd.type })),
       live, agent: { connected: !!s && now - s.at < 30000 },
-      entertainment: { usedSec: Math.round(Object.entries(today).filter(([d]) => limitedSites.has(d)).reduce((a, [, v]) => a + v, 0)), counting: !!live?.session?.counting },
+      entertainment: { usedSec: Math.round(Object.entries(today).filter(([d]) => limitedSites.has(d)).reduce((a, [, v]) => a + v, 0)), counting: !!live?.session?.counting,
+        history: lastDays(now, 28, reset).map(k => Math.round(Object.entries(this.usage.days[k]?.sites || {}).filter(([d]) => limitedSites.has(d)).reduce((a, [, v]) => a + v, 0) / 60)) },
       uninstallAllowed: this.uninstallAllowed(),
     };
   }

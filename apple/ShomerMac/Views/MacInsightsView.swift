@@ -26,6 +26,11 @@ public struct MacInsightsView: View {
 
                 kpiGrid(series: series, totals: totals)
 
+                if snap.entertainment?.history != nil {
+                    EntertainmentCard(snap: snap, compact: w < 460)
+                        .shomerGlass(cornerRadius: 20)
+                }
+
                 if mode == "daily" {
                     dailyChartCard(series: series, totals: totals)
                     weekdayPatternCard(totals: totals)

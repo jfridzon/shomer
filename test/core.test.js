@@ -279,4 +279,6 @@ test('snapshot: live session and entertainment total for the site in front', asy
   assert.equal(snap.live.session.allowedSec, 3600);
   assert.ok(Math.abs(snap.live.session.usedSec - 60) < 3);
   assert.ok(Math.abs(snap.entertainment.usedSec - 60) < 3);
+  assert.equal(snap.entertainment.history.length, 28);
+  assert.equal(snap.entertainment.history[27], 1);
 });

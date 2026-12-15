@@ -337,6 +337,8 @@ public struct LiveSession: Codable, Equatable, Sendable {
 public struct EntertainmentToday: Codable, Equatable, Sendable {
     public let usedSec: Double
     public let counting: Bool
+    /// Minutes per day, aligned with `ShomerSnapshot.days` (oldest first, today last).
+    public var history: [Int]? = nil
 }
 
 public struct AgentStatus: Codable, Equatable, Sendable {

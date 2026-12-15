@@ -32,6 +32,11 @@ struct PhoneInsightsView: View {
                         statCard(title: "Clean streak", value: "\(streak) \(streak == 1 ? "day" : "days")")
                     }
 
+                    if snap.entertainment?.history != nil {
+                        EntertainmentCard(snap: snap, compact: true)
+                            .shomerGlass(cornerRadius: 18)
+                    }
+
                     if mode == "daily" {
                         dailyCard(sr: sr, totals: totals)
                     } else if mode == "pacing" {
