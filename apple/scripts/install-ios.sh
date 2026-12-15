@@ -129,4 +129,14 @@ printf '%s\n' "$NEW_EXPIRES" > "$STATE/expires"
 printf '%s\n' "$HEAD" > "$STATE/commit"
 log "Installed. Signature good until $(date -r $NEW_EXPIRES '+%b %d %H:%M')."
 [[ -z "$INSTALLED" ]] && notify "Shomer is now on your iPhone."
+
+# The 30-minute auto-renew job builds from its own copy (launchd can't read ~/Desktop). After an install from the
+# working repo, refresh that copy too, or the next renewal would put the older build back on the phone.
+SUPPORT="$HOME/Library/Application Support/ShomeriOS/source"
+if [[ -d "$SUPPORT/apple" && "$(cd "$REPO/.." && pwd -P)" != "$(cd "$SUPPORT" && pwd -P)" ]]; then
+  rsync -a --delete --exclude 'apple/build' --exclude 'apple/.renew' --exclude '.dev' --exclude '_site' --exclude 'dist' "$REPO/../" "$SUPPORT/"
+  [[ -f Config/Local.xcconfig ]] && cp Config/Local.xcconfig "$SUPPORT/apple/Config/Local.xcconfig"
+  mkdir -p "$SUPPORT/apple/.renew" && cp "$STATE/commit" "$STATE/expires" "$SUPPORT/apple/.renew/"
+  log "Auto-renew copy updated to $HEAD."
+fi
 exit 0
