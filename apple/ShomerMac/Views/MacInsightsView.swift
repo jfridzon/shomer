@@ -24,12 +24,10 @@ public struct MacInsightsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header(availableWidth: w)
 
-                kpiGrid(series: series, totals: totals)
-
-                if snap.entertainment?.history != nil {
-                    EntertainmentCard(snap: snap, compact: w < 460)
-                        .shomerGlass(cornerRadius: 20)
-                }
+                InsightsSummaryCard(snap: snap, period: period, goal: store.prefs.goal, streak: currentCleanStreak(), compact: w < 560)
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .shomerGlass(cornerRadius: 20)
 
                 if mode == "daily" {
                     dailyChartCard(series: series, totals: totals)
@@ -164,29 +162,12 @@ public struct MacInsightsView: View {
         }
     }
 
-    // MARK: - KPI Cards
-
-    private func kpiGrid(series: [SiteSeries], totals: [Int]) -> some View {
-        let avg = Double(totals.reduce(0, +)) / Double(max(1, period))
-        let half = max(1, period / 2)
-        let prevAvg = Double(totals.prefix(half).reduce(0, +)) / Double(half)
-        let recentAvg = Double(totals.suffix(half).reduce(0, +)) / Double(half)
-        let delta = Int((recentAvg - prevAvg).rounded())
-        let deltaText = delta == 0 ? "Steady vs prior" : (delta < 0 ? "↓ \(ShomerFormat.hm(Double(-delta)))/day" : "↑ \(ShomerFormat.hm(Double(delta)))/day")
-
-        let streak = currentCleanStreak()
-
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 12)], spacing: 12) {
-            statCard(title: "Daily average", value: ShomerFormat.hm(avg), foot: deltaText, footColor: delta <= 0 ? ShomerColors.ok : ShomerColors.warn)
-            statCard(title: "Clean streak", value: "\(streak) \(streak == 1 ? "day" : "days")", foot: "Consecutive under limit", footColor: streak > 0 ? ShomerColors.accent : .secondary)
-        }
-    }
-
     // MARK: - 1. Daily View (Interactive Pastel Stacked Bar + Legend + Weekday Pattern)
 
     private func dailyChartCard(series: [SiteSeries], totals: [Int]) -> some View {
         let dailyBudget = snap.config.limits.reduce(0) { $0 + $1.minutes }
-        let maxVal = max(60, max(dailyBudget, totals.max() ?? 60))
+        let maxVal = max(60, max(dailyBudget, totals.max() ?? 60, store.prefs.goal ?? 0))
+        let avgPrior = totals.count > 1 ? Double(totals.dropLast().reduce(0, +)) / Double(totals.count - 1) : 0
         let idx = max(0, min(period - 1, period - 1 - selectedOffset))
         let selTitle = fullDayLabel(offsetFromEnd: period - 1 - idx)
         let activeLegend = series.filter { $0.total > 0 }
@@ -213,21 +194,13 @@ public struct MacInsightsView: View {
 
             ZStack(alignment: .bottom) {
                 if dailyBudget > 0 {
-                    let lineY = CGFloat(dailyBudget) / CGFloat(maxVal) * 140
-                    VStack(spacing: 0) {
-                        Spacer()
-                        HStack(spacing: 6) {
-                            Rectangle()
-                                .fill(Color.primary.opacity(0.18))
-                                .frame(height: 1)
-                            Text("Goal \(ShomerFormat.hm(Double(dailyBudget)))")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.secondary)
-                        }
-                        .offset(y: -(lineY + 22))
-                    }
-                    .frame(height: 170)
-                    .allowsHitTesting(false)
+                    chartLine(value: dailyBudget, maxVal: maxVal, label: "Allowed \(ShomerFormat.hm(Double(dailyBudget)))", color: Color.primary.opacity(0.18), dashed: false)
+                }
+                if avgPrior >= 1 {
+                    chartLine(value: Int(avgPrior.rounded()), maxVal: maxVal, label: "Avg \(ShomerFormat.hm(avgPrior))", color: Color.secondary.opacity(0.7), dashed: true)
+                }
+                if let goal = store.prefs.goal {
+                    chartLine(value: goal, maxVal: maxVal, label: "Goal \(ShomerFormat.hm(Double(goal)))", color: ShomerColors.ok, dashed: false)
                 }
 
                 HStack(alignment: .bottom, spacing: period > 14 ? 3 : 6) {
@@ -269,7 +242,8 @@ public struct MacInsightsView: View {
                 HStack {
                     Text(selTitle).font(.subheadline.weight(.semibold))
                     Spacer()
-                    let pctText = dailyBudget > 0 ? " · \(Int((Double(totals[idx]) / Double(dailyBudget) * 100).rounded()))% of goal" : ""
+                    let pctText = store.prefs.goal.map { " · \(Int((Double(totals[idx]) / Double($0) * 100).rounded()))% of goal" }
+                        ?? (dailyBudget > 0 ? " · \(Int((Double(totals[idx]) / Double(dailyBudget) * 100).rounded()))% of allowed" : "")
                     Text("\(ShomerFormat.hm(Double(totals[idx])))\(pctText)")
                         .font(.subheadline.bold())
                         .monospacedDigit()
@@ -292,6 +266,35 @@ public struct MacInsightsView: View {
         }
         .padding(18)
         .shomerGlass(cornerRadius: 20)
+    }
+
+    /// A horizontal reference line over the day bars, at the same scale as the bars (140 pt for maxVal).
+    private func chartLine(value: Int, maxVal: Int, label: String, color: Color, dashed: Bool) -> some View {
+        let lineY = CGFloat(value) / CGFloat(maxVal) * 140
+        return VStack(spacing: 0) {
+            Spacer()
+            HStack(spacing: 6) {
+                Line()
+                    .stroke(color, style: StrokeStyle(lineWidth: dashed ? 1.2 : 1, dash: dashed ? [4, 3] : []))
+                    .frame(height: 1)
+                Text(label)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(color == ShomerColors.ok ? ShomerColors.ok : .secondary)
+                    .fixedSize()
+            }
+            .offset(y: -(lineY + 22))
+        }
+        .frame(height: 170)
+        .allowsHitTesting(false)
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: 0, y: rect.midY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            return p
+        }
     }
 
     private func weekdayPatternCard(totals: [Int]) -> some View {
@@ -703,17 +706,6 @@ public struct MacInsightsView: View {
     }
 
     // MARK: - Helpers
-
-    private func statCard(title: String, value: String, foot: String, footColor: Color) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title2.bold()).monospacedDigit()
-            Text(foot).font(.caption2.weight(.medium)).foregroundStyle(footColor)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .shomerInteractiveTile(cornerRadius: 18)
-    }
 
     private struct SiteSeries: Identifiable {
         let id: String

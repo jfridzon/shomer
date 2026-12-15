@@ -2,7 +2,6 @@ import SwiftUI
 
 struct PhoneRootView: View {
     @Environment(PhoneStore.self) private var store
-    @State private var tab: String = ProcessInfo.processInfo.environment["SHOMER_TAB"] ?? "today"
 
     var body: some View {
         @Bindable var store = store
@@ -10,28 +9,24 @@ struct PhoneRootView: View {
             if store.pairing == nil {
                 PhonePairOnboardingView()
             } else if let snap = store.snapshot {
-                TabView(selection: $tab) {
-                    PhoneTodayView(snap: snap)
-                        .tabItem { Label("Today", systemImage: "gauge.with.dots.needle.33percent") }
-                        .tag("today")
-
-                    if !snap.isManagedOff("focus") {
-                        PhoneFocusView(snap: snap)
-                            .tabItem { Label("Focus", systemImage: "scope") }
-                            .tag("focus")
+                TabView(selection: $store.tab) {
+                    Tab("Today", systemImage: "gauge.with.dots.needle.33percent", value: "today") {
+                        PhoneTodayView(snap: snap)
                     }
-
-                    PhoneLimitsView(snap: snap)
-                        .tabItem { Label("Limits", systemImage: "timer") }
-                        .tag("limits")
-
-                    PhoneInsightsView(snap: snap)
-                        .tabItem { Label("Insights", systemImage: "chart.xyaxis.line") }
-                        .tag("insights")
-
-                    PhoneSettingsView(snap: snap)
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
-                        .tag("settings")
+                    if !snap.isManagedOff("focus") {
+                        Tab("Focus", systemImage: "scope", value: "focus") {
+                            PhoneFocusView(snap: snap)
+                        }
+                    }
+                    Tab("Limits", systemImage: "timer", value: "limits") {
+                        PhoneLimitsView(snap: snap)
+                    }
+                    Tab("Insights", systemImage: "chart.xyaxis.line", value: "insights") {
+                        PhoneInsightsView(snap: snap)
+                    }
+                    Tab("Settings", systemImage: "gearshape", value: "settings") {
+                        PhoneSettingsView(snap: snap)
+                    }
                 }
             } else {
                 connectingView
@@ -40,18 +35,18 @@ struct PhoneRootView: View {
             if let toast = store.toastText {
                 Text(toast)
                     .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
-                    .shadow(radius: 10, y: 4)
-                    .padding(.bottom, 64)
+                    .shomerGlass(cornerRadius: 22)
+                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 92)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.shomer, value: store.toastText)
         .tint(ShomerColors.accent)
-        .background(ShomerAmbientBackdrop())
         .sheet(item: $store.authPrompt) { prompt in
             PhoneAuthSheet(prompt: prompt)
         }
@@ -68,7 +63,13 @@ struct PhoneRootView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 28)
-
+            if store.errorText != nil {
+                Text("Your iPhone and \(store.pairing?.n ?? "the computer") need the same Wi-Fi, unless GitHub sync is on.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 36)
+            }
             HStack(spacing: 12) {
                 Button("Try again") { Task { await store.refresh() } }
                     .buttonStyle(.borderedProminent)
@@ -76,54 +77,65 @@ struct PhoneRootView: View {
                     .buttonStyle(.bordered)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ShomerAmbientBackdrop())
     }
 }
+
+// MARK: - Pairing
 
 struct PhonePairOnboardingView: View {
     @Environment(PhoneStore.self) private var store
     @State private var showScanner = false
+    @State private var showPaste = false
     @State private var pasteText = ""
     @State private var pairingError: String?
     @State private var pairingBusy = false
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
-                Spacer(minLength: 28)
-                InteractiveShomerMark(style: store.prefs.animStyle, sound: store.prefs.soundStyle, size: 124, startOpen: true)
+            VStack(spacing: 24) {
+                Spacer(minLength: 36)
+                InteractiveShomerMark(style: store.prefs.animStyle, sound: store.prefs.soundStyle, size: 120, startOpen: true)
 
-                VStack(spacing: 6) {
+                VStack(spacing: 8) {
                     Text("Shomer").font(.largeTitle.bold())
-                    Text("Control your Mac’s time limits, sub-limits and Focus straight from your iPhone.")
-                        .font(.subheadline)
+                    Text("Your Mac’s limits, Focus and live timer, in your pocket.")
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Pair with your Mac").font(.headline)
-                    Text("1. Open Shomer on your Mac → Phone.\n2. Turn on Same Wi-Fi or GitHub.\n3. Tap “Show pairing code” and scan it.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 14) {
+                    step(1, "Open Shomer on your Mac and go to Phone.")
+                    step(2, "Turn on Same Wi-Fi (or GitHub to reach it from anywhere).")
+                    step(3, "Click Show pairing code and scan it here.")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .shomerGlass(cornerRadius: 22)
 
-                Button {
-                    showScanner = true
-                } label: {
-                    Label("Scan QR Code", systemImage: "qrcode.viewfinder")
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
+                VStack(spacing: 10) {
+                    Button {
+                        showScanner = true
+                    } label: {
+                        Label(pairingBusy ? "Pairing…" : "Scan the pairing code", systemImage: "qrcode.viewfinder")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(pairingBusy)
+
+                    Button(showPaste ? "Hide" : "Paste a pairing link instead") {
+                        withAnimation(.shomer) { showPaste.toggle() }
+                    }
+                    .font(.subheadline)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(pairingBusy)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Or paste pairing link").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if showPaste {
                     HStack {
-                        TextField("https://...#p=...", text: $pasteText)
+                        TextField("https://…#p=…", text: $pasteText)
                             .textFieldStyle(.roundedBorder)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -131,14 +143,18 @@ struct PhonePairOnboardingView: View {
                             .buttonStyle(.bordered)
                             .disabled(pasteText.isEmpty || pairingBusy)
                     }
+                    .transition(.opacity)
                 }
 
                 if let err = pairingError {
-                    Text(err).font(.caption).foregroundStyle(ShomerColors.bad)
+                    Label(err, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(ShomerColors.bad)
                 }
             }
             .padding(24)
         }
+        .background(ShomerAmbientBackdrop())
         .sheet(isPresented: $showScanner) {
             NavigationStack {
                 QRScannerView(
@@ -152,7 +168,7 @@ struct PhonePairOnboardingView: View {
                     }
                 )
                 .ignoresSafeArea()
-                .navigationTitle("Scan Pairing Code")
+                .navigationTitle("Scan the pairing code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -163,9 +179,20 @@ struct PhonePairOnboardingView: View {
         }
     }
 
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(n)")
+                .font(.subheadline.bold())
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(ShomerColors.accent, in: Circle())
+            Text(text).font(.subheadline)
+        }
+    }
+
     private func pairRaw(_ raw: String) {
         guard let payload = PairingPayload.parse(from: raw) else {
-            pairingError = "That does not look like a Shomer pairing code."
+            pairingError = "That is not a Shomer pairing code."
             return
         }
         pairingError = nil
@@ -178,21 +205,33 @@ struct PhonePairOnboardingView: View {
     }
 }
 
+// MARK: - Password
+
 struct PhoneAuthSheet: View {
     @Environment(PhoneStore.self) private var store
     let prompt: PhoneAuthPrompt
     @State private var password = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Text("\(prompt.summary). \(prompt.auth == "guardian" ? "Hand the phone to your guardian." : "")")
-                        .foregroundStyle(.secondary)
                     SecureField("Password", text: $password)
+                        .focused($focused)
+                        .submitLabel(.go)
+                        .onSubmit(submit)
                     if let err = store.authError {
-                        Text(err).font(.caption).foregroundStyle(ShomerColors.bad)
+                        Label(err, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(ShomerColors.bad)
                     }
+                } header: {
+                    Text(prompt.summary)
+                } footer: {
+                    Text(prompt.auth == "guardian"
+                         ? "This loosens a rule, so it needs your guardian’s password. Hand them the phone."
+                         : "This loosens a rule, so it needs your password.")
                 }
             }
             .navigationTitle(prompt.auth == "guardian" ? "Guardian’s password" : "Your password")
@@ -202,53 +241,72 @@ struct PhoneAuthSheet: View {
                     Button("Cancel") { store.authPrompt = nil }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(store.authSubmitting ? "Checking…" : "Continue") {
-                        Task { await store.submitAuth(password: password) }
-                    }
-                    .disabled(password.isEmpty || store.authSubmitting)
+                    Button(store.authSubmitting ? "Checking…" : "Continue", action: submit)
+                        .disabled(password.isEmpty || store.authSubmitting)
                 }
             }
+            .onAppear { focused = true }
         }
+        .presentationDetents([.medium])
+    }
+
+    private func submit() {
+        guard !password.isEmpty else { return }
+        Task { await store.submitAuth(password: password) }
     }
 }
 
-struct PhonePageHeader: View {
-    let title: String
-    @Environment(PhoneStore.self) private var store
-    let isOpen: Bool
-    var counting: Bool = false
+// MARK: - Shared pieces
+
+/// The page background and title every tab shares: the soft Shomer backdrop under a native large title.
+extension View {
+    func shomerPage(_ title: String) -> some View {
+        self
+            .background(ShomerAmbientBackdrop())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.large)
+    }
+}
+
+/// A small label over a group of cards, like a List section header.
+struct PhoneSectionTitle: View {
+    let text: String
+    var trailing: String? = nil
+
+    init(_ text: String, trailing: String? = nil) {
+        self.text = text
+        self.trailing = trailing
+    }
 
     var body: some View {
-        ZStack {
-            InteractiveShomerMark(style: store.prefs.animStyle, sound: store.prefs.soundStyle, size: 42, startOpen: isOpen)
-                .offset(y: -3)
-
-            HStack {
-                Text(title)
-                    .font(.title2.bold())
-                    .lineLimit(1)
-                    .fixedSize()
-                Spacer()
-                if counting {
-                    Circle()
-                        .fill(ShomerColors.ok)
-                        .frame(width: 8, height: 8)
-                }
-            }
+        HStack {
+            Text(text)
+            Spacer()
+            if let trailing { Text(trailing) }
         }
-        .frame(height: 46)
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6)
+        .padding(.top, 6)
     }
 }
 
-extension View {
-    func shomerPhonePage() -> some View {
-        self
-            .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Color.black
-                    .frame(height: 1)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.black.ignoresSafeArea(edges: .top))
+/// Where the phone gets its data from: "Wi-Fi · just now". Tap to refresh.
+struct PhoneConnectionPill: View {
+    @Environment(PhoneStore.self) private var store
+
+    var body: some View {
+        Button {
+            Task { await store.refresh() }
+        } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(store.errorText == nil ? ShomerColors.ok : ShomerColors.warn)
+                    .frame(width: 7, height: 7)
+                Text(store.errorText == nil ? (store.via?.rawValue ?? "Synced") : "Offline")
+                    .font(.caption.weight(.semibold))
             }
+        }
+        .accessibilityLabel("Connection: \(store.connectionText). Tap to refresh.")
     }
 }

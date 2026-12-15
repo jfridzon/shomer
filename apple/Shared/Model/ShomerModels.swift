@@ -464,6 +464,14 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         get { liveTimer ?? true }
         set { liveTimer = newValue }
     }
+    /// Personal daily entertainment goal in minutes, below what the limits allow. Nil or 0: no goal.
+    public var goalMinutes: Int?
+    /// Remind after this many minutes in one sitting on a limited site (and again every time it passes another
+    /// such stretch). Nil means the default, 20; 0 turns it off.
+    public var nudgeMinutes: Int?
+
+    public var goal: Int? { (goalMinutes ?? 0) > 0 ? goalMinutes : nil }
+    public var nudgeEvery: Int { nudgeMinutes ?? 20 }
 
     public init(animStyle: LockAnimStyle = .lift, soundStyle: LockSoundPreset = .brass, phoneName: String = "iPhone") {
         self.animStyle = animStyle

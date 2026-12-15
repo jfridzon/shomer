@@ -14,6 +14,9 @@ struct ShomeriOSApp: App {
                         Task { _ = await store.pair(with: payload) }
                     }
                 }
+                .task {
+                    if PhoneSnapshots.enabled { await PhoneSnapshots.run(store) }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         Task { await ShomerLiveActivity.cleanupExpired() }

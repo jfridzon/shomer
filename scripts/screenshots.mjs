@@ -42,6 +42,8 @@ try {
   const H = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   await wait(400);
   const cmd = async (cmd) => (await fetch(`${base}/api/command`, { method: 'POST', headers: H, body: JSON.stringify({ cmd }) })).json();
+  // shots taken late at night would otherwise show every limit in the demo's quiet hours
+  await cmd({ type: 'quiet.set', on: false, from: '23:00', to: '07:00' });
   await cmd({ type: 'commit.set', level: 'firm', newPassword: 'screenshot' });
 
   const sendAgent = () => fetch(`${base}/api/agent`, {

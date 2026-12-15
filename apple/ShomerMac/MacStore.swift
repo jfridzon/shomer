@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum MacSection: String, CaseIterable, Identifiable {
-    case today, insights, limits, blocked, adult, phone, settings
+    case today, insights, limits, blocked, phone, settings
 
     public var id: String { rawValue }
     public var title: String {
@@ -11,7 +11,6 @@ public enum MacSection: String, CaseIterable, Identifiable {
         case .insights: return "Insights"
         case .limits: return "Limits"
         case .blocked: return "Blocked sites"
-        case .adult: return "Adult filter"
         case .phone: return "Phone"
         case .settings: return "Settings"
         }
@@ -23,7 +22,6 @@ public enum MacSection: String, CaseIterable, Identifiable {
         case .insights: return "chart.xyaxis.line"
         case .limits: return "timer"
         case .blocked: return "nosign"
-        case .adult: return "shield.checkered"
         case .phone: return "iphone.and.arrow.forward"
         case .settings: return "gearshape"
         }
@@ -56,6 +54,8 @@ public final class MacStore {
     }
 
     public let client = LocalMacClient()
+    /// Ticks the live timer between snapshots, never backwards.
+    public let live = LiveTimerTracker()
     private var pollTimer: Timer?
     private var toastTask: Task<Void, Never>?
 
@@ -81,6 +81,7 @@ public final class MacStore {
     public func refresh() async {
         do {
             let snap = try await client.fetchState()
+            live.ingest(snap)
             snapshot = snap
             errorText = nil
             ShomerNotifier.shared.process(snapshot: snap)

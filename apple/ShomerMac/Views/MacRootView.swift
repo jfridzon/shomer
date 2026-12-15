@@ -46,6 +46,7 @@ public struct MacRootView: View {
         }
         .animation(.shomer, value: store.toastText)
         .tint(ShomerColors.accent)
+        .toggleStyle(.switch)
         .sheet(item: $store.authPrompt) { prompt in
             MacAuthSheet(prompt: prompt)
         }
@@ -182,7 +183,7 @@ public struct MacRootView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(colorScheme == .dark ? Color.white : Color.black)
                             .lineLimit(1)
-                        Text(snap.state.focus.map { "Until \(ShomerFormat.timeOf($0.end))" } ?? (snap.managed?.short ?? ""))
+                        Text(snap.state.focus.map { "Until \(ShomerFormat.timeOf($0.end))" } ?? (snap.managed?.short ?? commitmentShort(snap.config.commitment.level)))
                             .font(.caption)
                             .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.65) : Color.black.opacity(0.55))
                             .lineLimit(1)
@@ -206,12 +207,20 @@ public struct MacRootView: View {
             case .insights: MacInsightsView(snap: snap, availableWidth: detailWidth)
             case .limits: MacLimitsView(snap: snap, availableWidth: detailWidth)
             case .blocked: MacBlockedView(snap: snap, availableWidth: detailWidth)
-            case .adult: MacAdultView(snap: snap, availableWidth: detailWidth)
             case .phone: MacPhoneView(snap: snap, availableWidth: detailWidth)
             case .settings: MacSettingsView(snap: snap, availableWidth: detailWidth)
             }
         }
         .transaction { $0.animation = nil }
+    }
+
+    private func commitmentShort(_ level: String) -> String {
+        switch level {
+        case "off": return "Changes apply right away"
+        case "firm": return "Loosening needs your password"
+        case "locked": return "Loosening needs your guardian"
+        default: return ""
+        }
     }
 
     private func badgeCount(for sec: MacSection, in snap: ShomerSnapshot) -> Int? {

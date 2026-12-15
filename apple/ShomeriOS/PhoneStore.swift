@@ -32,12 +32,16 @@ public final class PhoneStore {
     public var authPrompt: PhoneAuthPrompt?
     public var authError: String?
     public var authSubmitting = false
+    /// The selected tab, so any screen can send you to another one.
+    public var tab: String = ProcessInfo.processInfo.environment["SHOMER_TAB"] ?? "today"
 
     public var prefs: UserPreferences {
-        didSet { ShomerAppGroup.write(prefs, filename: "preferences.json") }
+        didSet { if !PhoneSnapshots.enabled { ShomerAppGroup.write(prefs, filename: "preferences.json") } }
     }
 
     private var client: PhoneRemoteClient?
+    /// Ticks the live timer between snapshots, never backwards.
+    public let live = LiveTimerTracker()
     private var pollTimer: Timer?
     private var toastTask: Task<Void, Never>?
 
@@ -46,20 +50,34 @@ public final class PhoneStore {
         if loadedPrefs.phoneName.isEmpty || loadedPrefs.phoneName == "iPhone" {
             loadedPrefs.phoneName = UIDevice.current.name
         }
+        if PhoneSnapshots.enabled {
+            // demo settings that show every part of the app, never written to disk
+            loadedPrefs.phoneName = "iPhone"
+            loadedPrefs.goalMinutes = Int(ProcessInfo.processInfo.environment["SHOMER_SNAP_GOAL"] ?? "") ?? 150
+        }
         self.prefs = loadedPrefs
         self.pairing = ShomerAppGroup.read(PairingPayload.self, filename: "pairing.json")
         self.snapshot = ShomerAppGroup.read(ShomerSnapshot.self, filename: "snapshot.json")
         if let pairing {
             self.client = PhoneRemoteClient(pairing: pairing)
         }
+        // Screenshots: the Simulator, this app running on a Mac, or an iPhone in snapshot mode (PhoneSnapshots) can be
+        // paired with a demo service at launch. On an iPhone it stays in memory, so the real pairing is untouched.
         #if targetEnvironment(simulator)
-        if let raw = ProcessInfo.processInfo.environment["SHOMER_SIM_PAIR"],
+        let devPairing = true
+        #else
+        let devPairing = ProcessInfo.processInfo.isiOSAppOnMac || PhoneSnapshots.enabled
+        #endif
+        if devPairing, let raw = ProcessInfo.processInfo.environment["SHOMER_SIM_PAIR"],
            let simPair = PairingPayload.parse(from: raw) {
             self.pairing = simPair
             self.client = PhoneRemoteClient(pairing: simPair)
-            ShomerAppGroup.write(simPair, filename: "pairing.json")
+            if PhoneSnapshots.enabled {
+                self.snapshot = nil // nothing of the real computer on screen
+            } else {
+                ShomerAppGroup.write(simPair, filename: "pairing.json")
+            }
         }
-        #endif
     }
 
     public func pair(with payload: PairingPayload) async -> String? {
@@ -118,10 +136,12 @@ public final class PhoneStore {
         guard let client else { return }
         do {
             let (snap, tr) = try await client.fetchState()
+            live.ingest(snap)
             self.snapshot = snap
             self.via = tr
             self.lastSyncedAt = .now
             self.errorText = nil
+            if PhoneSnapshots.enabled { return } // demo data never reaches widgets, notifications or the Lock Screen
             ShomerAppGroup.write(snap, filename: "snapshot.json")
             ShomerNotifier.shared.process(snapshot: snap)
 
@@ -237,6 +257,23 @@ public final class PhoneStore {
             guard !Task.isCancelled else { return }
             toastText = nil
         }
+    }
+
+    /// Can a loosening change (more time, removing a block, ending Focus) be made from this phone? Not when the
+    /// Mac's Shomer only loosens on the computer, except for an app limit still on trial.
+    public func canLoosen(limitId: String? = nil) -> Bool {
+        guard let snap = snapshot else { return false }
+        if let limitId, snap.config.limits.first(where: { $0.id == limitId })?.isTrial == true { return true }
+        return snap.managed?.phone == nil
+    }
+
+    /// "Wi-Fi · just now", "GitHub · 2 min ago", or why it is not connected.
+    public var connectionText: String {
+        if errorText != nil { return "Not reachable" }
+        let via = via?.rawValue ?? (pairing?.l != nil ? "Wi-Fi" : "GitHub")
+        guard let at = lastSyncedAt else { return via }
+        let s = Int(Date().timeIntervalSince(at))
+        return s < 10 ? "\(via) · just now" : s < 60 ? "\(via) · \(s)s ago" : "\(via) · \(s / 60) min ago"
     }
 
     public func iconURL(for domain: String) -> URL? {

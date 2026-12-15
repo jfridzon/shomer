@@ -113,7 +113,9 @@ final class ShomerWindowController: NSObject, NSWindowDelegate {
         }
         NSApp.setActivationPolicy(.regular)
         if !window.isVisible {
-            window.setContentSize(NSSize(width: 800, height: 612))
+            // SHOMER_SNAP_SIZE=800x1800 lets the screenshot script capture a whole page
+            let size = env["SHOMER_SNAP_SIZE"]?.split(separator: "x").compactMap { Double($0) }
+            window.setContentSize(size?.count == 2 ? NSSize(width: size![0], height: size![1]) : NSSize(width: 800, height: 612))
             window.center()
         }
         store.startPolling()
@@ -182,7 +184,8 @@ final class ShomerMenuBar: NSObject, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
     var openHandler: () -> Void = {}
-    private var summary: [(String, String)] = []
+    private var summary: [(name: String, value: String, tone: NSColor)] = []
+    private var goal: Int?
     private var focusActive = false
     private var pollTimer: Timer?
     private var tickTimer: Timer?
@@ -238,17 +241,19 @@ final class ShomerMenuBar: NSObject, NSMenuDelegate {
     private func apply(_ snap: ShomerSnapshot) {
         ShomerNotifier.shared.process(snapshot: snap)
         tracker.ingest(snap)
-        var rows: [(String, String)] = []
+        var rows: [(name: String, value: String, tone: NSColor)] = []
         if let f = snap.state.focus {
-            rows.append(("Focus", "until " + ShomerFormat.timeOf(f.end)))
+            rows.append(("Focus", "until " + ShomerFormat.timeOf(f.end), .controlAccentColor))
         }
         for l in snap.state.limits where l.applies {
-            var txt = l.status == "off" ? "done for today" : l.status == "cooldown" ? "break" : "\(ShomerFormat.hm(l.leftSec / 60)) left"
+            var txt = l.status == "off" ? "done for today" : l.status == "cooldown" ? "on a break" : "\(ShomerFormat.hm(l.leftSec / 60)) left"
             if l.trial == true { txt += " · trial" }
             if let p = l.pacing, p.enabled, p.multiplier > 1.05 { txt += String(format: " · %.1f×", p.multiplier) }
-            rows.append((l.name, txt))
+            let tone: NSColor = l.status == "off" ? .systemRed : l.leftSec <= 300 ? .systemOrange : .secondaryLabelColor
+            rows.append((l.name, txt, tone))
         }
         summary = rows
+        goal = ShomerNotifier.shared.prefs.goal
         focusActive = snap.state.focus != nil
         schedulePoll(every: tracker.isActive ? 2 : 4)
         render()
@@ -277,17 +282,24 @@ final class ShomerMenuBar: NSObject, NSMenuDelegate {
         let small = NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         let gray: [NSAttributedString.Key: Any] = [.font: small, .foregroundColor: NSColor.secondaryLabelColor]
         if let r = tracker.current(at: now) {
-            let title = (r.counting ? "● " : "❙❙ ") + r.name + (r.group != r.name ? "  (\(r.group))" : "")
-            out.append(NSAttributedString(string: title, attributes: [.font: bold, .foregroundColor: r.isLow ? NSColor.systemOrange : NSColor.labelColor]))
-            out.append(NSAttributedString(string: "\(ShomerFormat.stopwatch(r.usedSec)) of \(ShomerFormat.limitShort(r.allowedSec))  ·  \(ShomerFormat.stopwatch(r.leftSec)) left", attributes: [.font: mono]))
-            var meta = ["This sitting " + (r.sittingSec < 60 ? "<1m" : ShomerFormat.hm(r.sittingSec / 60))]
-            if r.multiplier > 1.05 { meta.append(String(format: "pace %.1f×", r.multiplier)) }
-            if !r.counting { meta.append("paused") }
+            let dot: NSColor = !r.counting ? .tertiaryLabelColor : r.isLow ? .systemOrange : .systemGreen
+            let title = NSMutableAttributedString(string: "● ", attributes: [.font: bold, .foregroundColor: dot])
+            title.append(NSAttributedString(string: r.name, attributes: [.font: bold, .foregroundColor: NSColor.labelColor]))
+            if r.group != r.name {
+                title.append(NSAttributedString(string: "  in \(r.group)", attributes: gray))
+            }
+            out.append(title)
+            out.append(NSAttributedString(string: "\(ShomerFormat.stopwatch(r.usedSec)) of \(ShomerFormat.limitShort(r.allowedSec))  ·  \(ShomerFormat.stopwatch(r.leftSec)) left",
+                                          attributes: [.font: mono, .foregroundColor: r.isLow ? NSColor.systemOrange : NSColor.labelColor]))
+            var meta = [r.counting ? "This sitting " + (r.sittingSec < 60 ? "<1m" : ShomerFormat.hm(r.sittingSec / 60)) : "Paused while you are away"]
+            if r.multiplier > 1.05 { meta.append(String(format: "time counts %.1f× faster", r.multiplier)) }
             out.append(NSAttributedString(string: meta.joined(separator: "  ·  "), attributes: gray))
         }
         let ent = tracker.entertainment(at: now)
         if ent >= 1 {
-            out.append(NSAttributedString(string: "Entertainment today  \(ShomerFormat.stopwatch(ent))", attributes: tracker.isActive ? gray : [.font: mono]))
+            var txt = "Entertainment today  \(ShomerFormat.stopwatch(ent))"
+            if let goal { txt += ent / 60 > Double(goal) ? "  ·  past your \(ShomerFormat.hm(Double(goal))) goal" : "  of \(ShomerFormat.hm(Double(goal))) goal" }
+            out.append(NSAttributedString(string: txt, attributes: tracker.isActive ? gray : [.font: mono]))
         }
         return out
     }
@@ -332,9 +344,17 @@ final class ShomerMenuBar: NSObject, NSMenuDelegate {
 
         if !summary.isEmpty {
             menu.addItem(.separator())
-            for (n, v) in summary.prefix(8) {
-                let it = NSMenuItem(title: "\(n) — \(v)", action: nil, keyEquivalent: "")
-                it.isEnabled = false
+            menu.addItem(.sectionHeader(title: "Today"))
+            let para = NSMutableParagraphStyle()
+            para.tabStops = [NSTextTab(textAlignment: .right, location: 250)]
+            let font = NSFont.menuFont(ofSize: 0)
+            for row in summary.prefix(8) {
+                // enabled, so macOS does not grey it out; choosing it opens Shomer
+                let it = NSMenuItem(title: row.name, action: #selector(openApp), keyEquivalent: "")
+                it.target = self
+                let t = NSMutableAttributedString(string: row.name + "\t", attributes: [.font: font, .paragraphStyle: para])
+                t.append(NSAttributedString(string: row.value, attributes: [.font: font, .foregroundColor: row.tone, .paragraphStyle: para]))
+                it.attributedTitle = t
                 menu.addItem(it)
             }
         }

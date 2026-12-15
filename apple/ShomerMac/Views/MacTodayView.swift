@@ -139,151 +139,32 @@ public struct MacTodayView: View {
     }
 
     private func summaryRow(availableWidth: CGFloat) -> some View {
-        let applying = snap.state.limits.filter(\.applies)
-        let totalMin = applying.reduce(0.0) { $0 + $1.allowedSec / 60 }
-        let usedMin = applying.reduce(0.0) { $0 + min($1.usedSec, $1.allowedSec) / 60 }
-        let pct = totalMin > 0 ? usedMin / totalMin : 0
-        let veryNarrow = availableWidth < 400
-        let sideBySide = availableWidth >= 620
-
-        let ringView = ZStack {
-            ShomerRing(progress: pct, lineWidth: veryNarrow ? 10 : 13)
-                .frame(width: veryNarrow ? 76 : 100, height: veryNarrow ? 76 : 100)
-            VStack(spacing: 1) {
-                Text("\(Int((pct * 100).rounded()))%")
-                    .font(veryNarrow ? .headline.bold() : .title2.bold())
-                    .monospacedDigit()
-                Text("of today")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-
-        let statsText = VStack(alignment: .leading, spacing: 4) {
-            Text("Used across your limits")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(ShomerFormat.hm(usedMin)).font(.title2.bold()).monospacedDigit()
-                Text("of \(ShomerFormat.hm(totalMin))").foregroundStyle(.secondary)
-            }
-            Text("Resets at \(ShomerFormat.timeOf(snap.state.nextReset))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-
-        let ringCard = Group {
-            if veryNarrow {
-                HStack(spacing: 14) {
-                    ringView
-                    statsText
-                    Spacer(minLength: 0)
-                }
-            } else {
-                HStack(spacing: 18) {
-                    ringView
-                    statsText
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .shomerGlass(cornerRadius: 20)
-
-        let liveTile = liveCard
+        let sideBySide = availableWidth >= 700
+        let live = LiveNowCard(snap: snap, tracker: store.live, compact: availableWidth < 460) { store.iconURL(for: $0) }
             .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .shomerInteractiveTile(cornerRadius: 20)
             .onTapGesture {
-                if let liveId = snap.live?.limitIds.first,
-                   let lim = snap.config.limits.first(where: { $0.id == liveId }) {
+                if let id = snap.live?.session?.id, let lim = snap.config.limits.first(where: { $0.id == id }) {
                     editingLimit = lim
-                } else {
-                    store.section = .insights
                 }
             }
+        let ent = EntertainmentTodayCard(snap: snap, tracker: store.live, goal: store.prefs.goal, compact: availableWidth < 460)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .shomerGlass(cornerRadius: 20)
 
         return Group {
             if sideBySide {
-                HStack(spacing: 14) {
-                    ringCard
-                    liveTile.frame(width: min(310, availableWidth * 0.44))
+                HStack(alignment: .top, spacing: 14) {
+                    live
+                    ent
                 }
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 VStack(spacing: 12) {
-                    ringCard
-                    liveTile.frame(maxWidth: .infinity)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var liveCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !snap.agent.connected {
-                Label("Not counting", systemImage: "circle.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text("Browser helper is not running.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if let live = snap.live,
-                      let firstId = live.limitIds.first,
-                      let lim = snap.state.limits.first(where: { $0.id == firstId }) {
-                HStack {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(live.counting ? ShomerColors.ok : .secondary)
-                            .frame(width: 8, height: 8)
-                        Text(live.counting ? "Counting now" : "Paused (idle)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let p = lim.pacing, p.enabled {
-                        PacingPill(pacing: p)
-                    }
-                }
-                HStack(spacing: 10) {
-                    SiteIconView(domain: lim.sites.first ?? "", url: store.iconURL(for: lim.sites.first ?? ""))
-                    Text(lim.name).font(.headline)
-                    Spacer()
-                    LimitChip(limit: lim, nextReset: snap.state.nextReset)
-                }
-                ProgressView(value: lim.allowedSec > 0 ? min(1, lim.usedSec / lim.allowedSec) : 0)
-                    .tint(ShomerColors.barColor(status: lim.status))
-                Text("\(ShomerFormat.hm(lim.usedSec / 60)) of \(ShomerFormat.hm(lim.allowedSec / 60))\(live.app.map { " · \($0)" } ?? "")")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                HStack(spacing: 6) {
-                    Circle().fill(snap.live?.host != nil ? ShomerColors.ok : .secondary).frame(width: 8, height: 8)
-                    Text(snap.live?.host != nil ? "Watching" : "Idle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                Text(snap.live?.host.map { "\($0) has no limit" } ?? "No limited site in front")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            Divider()
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("Blocked").font(.caption2).foregroundStyle(.secondary)
-                    Text("\(snap.events.filter { $0.kind == "blocked" }.count)").font(.headline).monospacedDigit()
-                }
-                Spacer()
-                VStack(alignment: .leading) {
-                    Text("Reached").font(.caption2).foregroundStyle(.secondary)
-                    Text("\(snap.state.limits.filter { $0.usedSec >= $0.allowedSec && $0.applies }.count)").font(.headline).monospacedDigit()
-                }
-                Spacer()
-                VStack(alignment: .leading) {
-                    Text("Waiting").font(.caption2).foregroundStyle(.secondary)
-                    Text("\(snap.pending.count)").font(.headline).monospacedDigit()
+                    live
+                    ent
                 }
             }
         }
@@ -308,6 +189,7 @@ public struct MacTodayView: View {
                     MacLimitCard(
                         limit: lim,
                         nextReset: snap.state.nextReset,
+                        counting: snap.live?.session?.id == lim.id && snap.live?.counting == true,
                         history: (snap.history[lim.id] ?? []).suffix(7),
                         onAddMinutes: { m in Task { await store.act(.limitExtend(id: lim.id, minutes: m)) } },
                         onEdit: { editingLimit = snap.config.limits.first(where: { $0.id == lim.id }) }
@@ -322,6 +204,7 @@ private struct MacLimitCard: View {
     @Environment(MacStore.self) private var store
     let limit: LimitStatus
     let nextReset: Double
+    var counting = false
     let history: ArraySlice<Int>
     let onAddMinutes: (Int) -> Void
     let onEdit: () -> Void
@@ -335,6 +218,9 @@ private struct MacLimitCard: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text(limit.name).font(.headline)
+                        if counting {
+                            Circle().fill(ShomerColors.ok).frame(width: 7, height: 7).help("Counting now")
+                        }
                         if limit.sites.count > 1 {
                             Text("· \(limit.sites.count) sites").font(.caption).foregroundStyle(.secondary)
                         }
@@ -347,7 +233,7 @@ private struct MacLimitCard: View {
                     ProgressView(value: limit.allowedSec > 0 ? min(1, limit.usedSec / limit.allowedSec) : 0)
                         .tint(ShomerColors.barColor(status: limit.status))
                 }
-                if let p = limit.pacing, p.enabled {
+                if let p = limit.pacing, p.enabled, p.multiplier > 1.05 {
                     PacingPill(pacing: p)
                 }
                 LimitChip(limit: limit, nextReset: nextReset)

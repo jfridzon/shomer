@@ -89,6 +89,8 @@ public struct MacBlockedView: View {
                     Text(note).font(.caption).foregroundStyle(.secondary)
                 }
 
+                MacAdultCard(snap: snap)
+
                 if !blockedEvents.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Recently blocked visits").font(.caption).foregroundStyle(.secondary)
@@ -227,69 +229,61 @@ private struct MacBlockWindowSheet: View {
     }
 }
 
-public struct MacAdultView: View {
+/// The adult filter, shown inside Blocked sites: a switch, or "Always on" with what seals it.
+public struct MacAdultCard: View {
     @Environment(MacStore.self) private var store
     public let snap: ShomerSnapshot
-    public var availableWidth: CGFloat = 700
 
-    public init(snap: ShomerSnapshot, availableWidth: CGFloat = 700) {
+    public init(snap: ShomerSnapshot) {
         self.snap = snap
-        self.availableWidth = availableWidth
     }
 
     public var body: some View {
-        let narrow = availableWidth < 460
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(snap.managed?.adult?.small ?? "Protection").font(narrow ? .caption : .subheadline).foregroundStyle(.secondary)
-                    Text("Adult filter").font(narrow ? .title2.bold() : .largeTitle.bold())
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Image(systemName: "shield.lefthalf.filled")
+                    .font(.title2)
+                    .foregroundStyle(ShomerColors.accent)
+                    .frame(width: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Adult filter").font(.headline)
+                    Text(snap.managed?.adult?.text ?? "Adult websites are filtered by Cloudflare for Families in every browser.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Block adult websites").font(.headline)
-                        Text(snap.managed?.adult?.text ?? "Filtered by Cloudflare for Families inside your browsers.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if snap.isManagedOff("adult") {
-                        Text(snap.config.adult.on ? "Always on" : "Off")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(ShomerColors.accent.opacity(0.14), in: Capsule())
-                            .foregroundStyle(ShomerColors.accent)
-                    } else {
-                        Toggle("", isOn: Binding(
-                            get: { snap.config.adult.on },
-                            set: { v in Task { await store.act(.adultSet(on: v)) } }
-                        ))
-                        .labelsHidden()
-                    }
-                }
-                .padding(18)
-                .shomerGlass(cornerRadius: 18)
-
-                if let rows = snap.managed?.adult?.rows, !rows.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(rows.indices, id: \.self) { i in
-                            if i > 0 { Divider() }
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(rows[i].first ?? "").font(.headline)
-                                    Text(rows[i].dropFirst().first ?? "").font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                            }
-                            .padding(14)
-                        }
-                    }
-                    .shomerGlass(cornerRadius: 18)
+                Spacer()
+                if snap.isManagedOff("adult") {
+                    Text(snap.managed?.adult?.small ?? (snap.config.adult.on ? "Always on" : "Off"))
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(ShomerColors.accent.opacity(0.14), in: Capsule())
+                        .foregroundStyle(ShomerColors.accent)
+                } else {
+                    Toggle("Adult filter", isOn: Binding(
+                        get: { snap.config.adult.on },
+                        set: { v in Task { await store.act(.adultSet(on: v), ok: v ? "Adult filter on" : "Adult filter off") } }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
                 }
             }
-            .padding(.horizontal, narrow ? 14 : 22)
-            .padding(.top, narrow ? 10 : 14)
-            .padding(.bottom, 22)
+            .padding(16)
+
+            if let rows = snap.managed?.adult?.rows, !rows.isEmpty {
+                ForEach(rows.indices, id: \.self) { i in
+                    Divider()
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(rows[i].first ?? "").font(.subheadline.weight(.semibold))
+                            Text(rows[i].dropFirst().first ?? "").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
         }
+        .shomerGlass(cornerRadius: 18)
     }
 }

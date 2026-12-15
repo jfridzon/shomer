@@ -16,7 +16,7 @@ const IDLE_LIMIT_S = 120;
 const LOCKOUT = { tries: 5, windowMs: 10 * 6e4, forMs: 10 * 6e4 };
 
 /** The limit the live timer shows for the site in front: the tighter of its limit and its sub-limit. */
-function liveSession(st, s, counting) {
+function liveSession(st, s, counting, sessions = new Map(), now = Date.now()) {
   if (!s || !s.host) return null;
   const lim = st.limits.find(l => l.applies && l.sites.some(d => matches(s.host, d)));
   if (!lim || ['off', 'quiet', 'focus', 'cooldown'].includes(lim.status)) return null;
@@ -24,7 +24,7 @@ function liveSession(st, s, counting) {
   const sl = (lim.sublimits || []).find(x => x.domain === site);
   const t = sl && sl.leftSec < lim.leftSec ? sl : lim;
   return { id: lim.id, name: t === sl ? sl.domain : lim.name, group: lim.name, kind: 'site', site, sub: t === sl ? sl.domain : null,
-    usedSec: t.usedSec, allowedSec: t.allowedSec, leftSec: t.leftSec, status: t.status, counting, sittingStart: null, multiplier: lim.pacing?.enabled ? lim.pacing.multiplier : 1 };
+    usedSec: t.usedSec, allowedSec: t.allowedSec, leftSec: t.leftSec, status: t.status, counting, sittingStart: (sessions.get(lim.id)?.sessionSec || 0) > 0 ? now - sessions.get(lim.id).sessionSec * 1000 : null, multiplier: lim.pacing?.enabled ? lim.pacing.multiplier : 1 };
 }
 
 export class Engine {
@@ -268,7 +268,7 @@ export class Engine {
     const st = computeState(c, this.usage, now, this.runtime());
     const s = this.sample;
     const counting = !!s && !!s.host && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia);
-    const live = s && now - s.at < SAMPLE_FRESH_MS ? { host: s.host, app: s.app, limitIds: limitsFor(c, s.host), counting, session: liveSession(st, s, counting) } : null;
+    const live = s && now - s.at < SAMPLE_FRESH_MS ? { host: s.host, app: s.app, limitIds: limitsFor(c, s.host), counting, session: liveSession(st, s, counting, this.sessions, now) } : null;
     const today = this.usage.days[st.day]?.sites || {};
     const limitedSites = new Set(c.limits.flatMap(l => l.sites));
     return {

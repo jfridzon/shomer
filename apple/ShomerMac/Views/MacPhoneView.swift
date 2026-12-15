@@ -206,6 +206,7 @@ public struct MacSettingsView: View {
     public var availableWidth: CGFloat = 700
     @State private var deviceName: String
     @State private var showCommitmentSheet = false
+    @AppStorage("ShomerMenuBarTimer") private var menuBarTimer = true
 
     public init(snap: ShomerSnapshot, availableWidth: CGFloat = 700) {
         self.snap = snap
@@ -228,7 +229,7 @@ public struct MacSettingsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(snap.managed?.title ?? "\(snap.config.commitment.level.capitalized) commitment")
                             .font(.headline)
-                        Text(snap.managed?.detail ?? "Changes require verification based on your commitment level.")
+                        Text(snap.managed?.detail ?? commitmentDetail(snap.config.commitment.level))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -240,6 +241,66 @@ public struct MacSettingsView: View {
                 .padding(18)
                 .shomerInteractiveTile(cornerRadius: 18)
 
+                Text("Your time").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+                VStack(spacing: 0) {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("Live timer in the menu bar").font(.headline)
+                            Text("Shows 36:12 / 1h while you are on a limited site or app").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle("Live timer in the menu bar", isOn: $menuBarTimer)
+                            .labelsHidden()
+                    }
+                    .padding(14)
+
+                    Divider()
+
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("Break reminder").font(.headline)
+                            Text("A notification when one sitting runs long").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { store.prefs.nudgeMinutes ?? 20 },
+                            set: { store.prefs.nudgeMinutes = $0 }
+                        )) {
+                            Text("Off").tag(0)
+                            ForEach([15, 20, 30, 45, 60], id: \.self) { m in
+                                Text("Every \(ShomerFormat.hm(Double(m)))").tag(m)
+                            }
+                        }
+                        .frame(maxWidth: 150)
+                    }
+                    .padding(14)
+
+                    Divider()
+
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("Daily goal").font(.headline)
+                            Text("Your own target for entertainment, below what the limits allow. It never blocks anything.")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { store.prefs.goalMinutes ?? 0 },
+                            set: { store.prefs.goalMinutes = $0 == 0 ? nil : $0 }
+                        )) {
+                            Text("None").tag(0)
+                            ForEach([60, 90, 120, 150, 180, 240], id: \.self) { m in
+                                Text(ShomerFormat.hm(Double(m))).tag(m)
+                            }
+                        }
+                        .frame(maxWidth: 150)
+                    }
+                    .padding(14)
+                }
+                .shomerGlass(cornerRadius: 18)
+
+                Text("This computer").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
                 VStack(spacing: 0) {
                     HStack {
                         VStack(alignment: .leading) {
@@ -391,6 +452,15 @@ public struct MacSettingsView: View {
         }
         .sheet(isPresented: $showCommitmentSheet) {
             MacCommitmentSheet(snap: snap)
+        }
+    }
+
+    private func commitmentDetail(_ level: String) -> String {
+        switch level {
+        case "off": return "Every change applies right away."
+        case "firm": return "Tightening applies at once. Loosening a rule asks for your password and waits 15 minutes."
+        case "locked": return "Tightening applies at once. Loosening needs your guardian’s password and waits 24 hours."
+        default: return "Changes are checked against your commitment."
         }
     }
 

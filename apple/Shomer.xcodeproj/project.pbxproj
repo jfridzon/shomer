@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		05B5F37D7F956566CB512530 /* ShomerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F2A5B93B97FAFE17572780B /* ShomerClient.swift */; };
 		0748DC4E3A8FA91BE70AD803 /* ShomerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F2A5B93B97FAFE17572780B /* ShomerClient.swift */; };
+		0EDFE42800D66EA83179B73D /* ShomerTodayCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32419E2974CB0327483132F /* ShomerTodayCards.swift */; };
 		123DAC17242E1CBD50DE8CBD /* MacStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72A872B10FC5FE08F336DCAC /* MacStore.swift */; };
 		1A1DD50FA2DCDD2CC2AF0E2B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E8337331B456C0321D1C1EAB /* Assets.xcassets */; };
 		1BC749DBFC9FA155AE1996E5 /* ShomerEntertainmentCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDC412DBB9F6023496A62733 /* ShomerEntertainmentCard.swift */; };
@@ -31,6 +32,7 @@
 		581FC8FB7F5A9A554207831F /* ShomerAppLimitEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE362E0E0A8028DD9096D0C4 /* ShomerAppLimitEditor.swift */; };
 		58881A2485FF827BDA7F348E /* PhoneLimitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97067C5157D6ECE82FCDE76A /* PhoneLimitsView.swift */; };
 		6DCE7AEF7858F550DC32C39B /* ShomerIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37D3BF3B0A53F6AF852CEE4B /* ShomerIntents.swift */; };
+		7934AE22D1076FF0CF74814D /* ShomerTodayCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32419E2974CB0327483132F /* ShomerTodayCards.swift */; };
 		7B0E7093B1DBEC586996865C /* ShomerCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDD589B96223AD0A1AB86E72 /* ShomerCommands.swift */; };
 		7B56A0D03AD661712EA41B2F /* ShomerCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDD589B96223AD0A1AB86E72 /* ShomerCommands.swift */; };
 		7C4F289F0CF052F9F81AAA51 /* MacTodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F84A0BC69D48932808046B29 /* MacTodayView.swift */; };
@@ -46,6 +48,7 @@
 		AC4B863CD0B362BD0F4A444C /* ShomerLiveTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 090FEA8307F46C481557A298 /* ShomerLiveTimer.swift */; };
 		AD5BC0921F285F4C7A2F4C1D /* ShomerMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFDA4859E69E7ADDB1F28969 /* ShomerMark.swift */; };
 		AF5A1CEC0F88AFEF8C5BCC02 /* ShomerCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDD589B96223AD0A1AB86E72 /* ShomerCommands.swift */; };
+		B00C6504CC4896F761C14BE0 /* ShomerTodayCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32419E2974CB0327483132F /* ShomerTodayCards.swift */; };
 		B236E187C7476271F04CA656 /* PhoneInsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5CF5365E40E9A3C0927E98C /* PhoneInsightsView.swift */; };
 		B3178EF24D2D5F027AEFDD33 /* ShomerSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F74D8D0E19CE2413335038 /* ShomerSound.swift */; };
 		B816DB4585EC1E34C8C84E32 /* menubar.png in Resources */ = {isa = PBXBuildFile; fileRef = 7D01A01576B859B63D988704 /* menubar.png */; };
@@ -62,6 +65,7 @@
 		DD3FEAF3CC4C0218D93121AA /* ShomerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F2A5B93B97FAFE17572780B /* ShomerClient.swift */; };
 		DD9C341AEE6AD2A362CD7066 /* ShomerSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F74D8D0E19CE2413335038 /* ShomerSound.swift */; };
 		E0E277F675015B12DDE9D887 /* ShomerWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C4EDC66913EDDA5EEA4DF8E9 /* ShomerWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E0FD135ED9D9D7BC5115792D /* PhoneSnapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48885DDCB7E28A68923E4DDF /* PhoneSnapshots.swift */; };
 		EA32C56E5563B0FE29F7E0F6 /* MacBlockedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A706FAE58CE3744884B702F /* MacBlockedView.swift */; };
 		F503EBD1968C395F8506ADD5 /* MacRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47A79BDCAAA52F5865B41DE5 /* MacRootView.swift */; };
 		F8E4139382EFAAB5A2B8CB2A /* ShomerAppLimitEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE362E0E0A8028DD9096D0C4 /* ShomerAppLimitEditor.swift */; };
@@ -115,6 +119,7 @@
 		37D3BF3B0A53F6AF852CEE4B /* ShomerIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShomerIntents.swift; sourceTree = "<group>"; };
 		3F9390305928FDC3B88CF2E9 /* MacInsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacInsightsView.swift; sourceTree = "<group>"; };
 		47A79BDCAAA52F5865B41DE5 /* MacRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRootView.swift; sourceTree = "<group>"; };
+		48885DDCB7E28A68923E4DDF /* PhoneSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSnapshots.swift; sourceTree = "<group>"; };
 		4A706FAE58CE3744884B702F /* MacBlockedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacBlockedView.swift; sourceTree = "<group>"; };
 		4C1DF86224318E381B385594 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		600265DDA7A607FEB5355D12 /* ShomerTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShomerTheme.swift; sourceTree = "<group>"; };
@@ -131,6 +136,7 @@
 		97067C5157D6ECE82FCDE76A /* PhoneLimitsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLimitsView.swift; sourceTree = "<group>"; };
 		981CFF662A7C8B4DA0CBB0DA /* menubar@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "menubar@2x.png"; sourceTree = "<group>"; };
 		9D1B2A77715D51557949C6F7 /* PhoneRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneRootView.swift; sourceTree = "<group>"; };
+		A32419E2974CB0327483132F /* ShomerTodayCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShomerTodayCards.swift; sourceTree = "<group>"; };
 		B5CF5365E40E9A3C0927E98C /* PhoneInsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneInsightsView.swift; sourceTree = "<group>"; };
 		BDC412DBB9F6023496A62733 /* ShomerEntertainmentCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShomerEntertainmentCard.swift; sourceTree = "<group>"; };
 		BE362E0E0A8028DD9096D0C4 /* ShomerAppLimitEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShomerAppLimitEditor.swift; sourceTree = "<group>"; };
@@ -200,6 +206,7 @@
 			isa = PBXGroup;
 			children = (
 				264F59310443DEE8597EE773 /* Info.plist */,
+				48885DDCB7E28A68923E4DDF /* PhoneSnapshots.swift */,
 				E3CC972C19D7CDAC7C3994C4 /* PhoneStore.swift */,
 				9107BF4EDB082CBEF5EA7914 /* ShomeriOS.entitlements */,
 				7793338589400741AFD53F51 /* ShomeriOSApp.swift */,
@@ -227,6 +234,7 @@
 				BFDA4859E69E7ADDB1F28969 /* ShomerMark.swift */,
 				27F74D8D0E19CE2413335038 /* ShomerSound.swift */,
 				600265DDA7A607FEB5355D12 /* ShomerTheme.swift */,
+				A32419E2974CB0327483132F /* ShomerTodayCards.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -498,6 +506,7 @@
 				58881A2485FF827BDA7F348E /* PhoneLimitsView.swift in Sources */,
 				4DD10D4BE2434B354A4B2452 /* PhoneRootView.swift in Sources */,
 				BBE57D3080BD6B37178290D7 /* PhoneSettingsView.swift in Sources */,
+				E0FD135ED9D9D7BC5115792D /* PhoneSnapshots.swift in Sources */,
 				5191F25ACE77A84D6F2D3864 /* PhoneStore.swift in Sources */,
 				8D7CEB021B8113DC1E5B7CA0 /* PhoneTodayView.swift in Sources */,
 				FEA6184E6C9739E021E87986 /* QRScannerView.swift in Sources */,
@@ -513,6 +522,7 @@
 				413D96936121CE34DCE2EAAA /* ShomerNotifications.swift in Sources */,
 				B3178EF24D2D5F027AEFDD33 /* ShomerSound.swift in Sources */,
 				C2AA0C11C886750EA8590D54 /* ShomerTheme.swift in Sources */,
+				B00C6504CC4896F761C14BE0 /* ShomerTodayCards.swift in Sources */,
 				83802C359B63B7AF48E02FE4 /* ShomeriOSApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -541,6 +551,7 @@
 				C457A9C6B70F4F0D4647290A /* ShomerNotifications.swift in Sources */,
 				C152896418F836CF5A369CC8 /* ShomerSound.swift in Sources */,
 				D706DFB54B4809822ED26198 /* ShomerTheme.swift in Sources */,
+				0EDFE42800D66EA83179B73D /* ShomerTodayCards.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -560,6 +571,7 @@
 				2BAADC88FF887E74AAD19BD9 /* ShomerNotifications.swift in Sources */,
 				DD9C341AEE6AD2A362CD7066 /* ShomerSound.swift in Sources */,
 				C3605DABBB33443278B22C88 /* ShomerTheme.swift in Sources */,
+				7934AE22D1076FF0CF74814D /* ShomerTodayCards.swift in Sources */,
 				99A9D03538883E6EE77937CD /* ShomerWidgets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

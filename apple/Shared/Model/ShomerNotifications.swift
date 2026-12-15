@@ -25,6 +25,9 @@ public final class ShomerNotifier {
     private var prevLimits: [String: String] = [:]
     private var prevSublimits: [String: String] = [:]
     private var sentKeys: [String: Date] = [:]
+    private var prefsReadAt = Date.distantPast
+    private var cachedPrefs = UserPreferences()
+    private var goalNotifiedDay: String?
 
     private init() {
         UNUserNotificationCenter.current().delegate = delegate
@@ -92,6 +95,10 @@ public final class ShomerNotifier {
         }
         prevQuietOn = quietOn
 
+        #if os(macOS)
+        nudge(snap, now: now)
+        #endif
+
         for l in snap.state.limits {
             let old = prevLimits[l.id]
             prevLimits[l.id] = l.status
@@ -134,6 +141,43 @@ public final class ShomerNotifier {
                         cooldown: 300
                     )
                 }
+            }
+        }
+    }
+
+    /// The phone or Mac preferences, re-read from disk at most every 15 seconds (another process may change them).
+    var prefs: UserPreferences {
+        let now = Date()
+        if now.timeIntervalSince(prefsReadAt) > 15 {
+            prefsReadAt = now
+            cachedPrefs = ShomerAppGroup.read(UserPreferences.self, filename: "preferences.json") ?? UserPreferences()
+        }
+        return cachedPrefs
+    }
+
+    /// The sitting reminder ("20 minutes straight on YouTube") and the daily goal, both on the Mac where the time
+    /// is spent: the iPhone only hears from the Mac while its app is open.
+    private func nudge(_ snap: ShomerSnapshot, now: Date) {
+        let p = prefs
+        if let s = snap.live?.session, s.counting, let start = s.sittingStart, p.nudgeEvery > 0 {
+            let mins = Int((now.timeIntervalSince1970 - start / 1000) / 60)
+            let step = mins / p.nudgeEvery
+            if step >= 1 {
+                let left = max(0, s.allowedSec - s.usedSec)
+                send(
+                    key: "sit:\(s.id):\(Int(start / 1000)):\(step)",
+                    title: "\(ShomerFormat.hm(Double(step * p.nudgeEvery))) straight on \(s.name)",
+                    body: left > 0 ? "\(ShomerFormat.hm(left / 60)) left today. Good moment for a break?" : "Good moment for a break?",
+                    cooldown: 600
+                )
+            }
+        }
+        if let goal = p.goal, let ent = snap.entertainment, ent.usedSec >= Double(goal * 60), goalNotifiedDay != snap.state.day {
+            goalNotifiedDay = snap.state.day
+            // only when it is crossed while Shomer watches, not on launch after the fact
+            if ent.counting {
+                send(key: "goal:\(snap.state.day)", title: "Daily goal reached",
+                     body: "\(ShomerFormat.hm(ent.usedSec / 60)) of entertainment today, your goal was \(ShomerFormat.hm(Double(goal))).", cooldown: 3600)
             }
         }
     }

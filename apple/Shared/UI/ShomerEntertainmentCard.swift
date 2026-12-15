@@ -1,118 +1,92 @@
-import Charts
 import SwiftUI
 
-/// Insights: all the time on limited things (TikTok, Instagram, YouTube, Stremio...) per day, without pacing
-/// surcharges. Today against the 7-day average, and four weeks of bars with the 7-day moving average over them.
-public struct EntertainmentCard: View {
+/// The top of Insights: real minutes on every limited site and app (TikTok, Instagram, YouTube, Stremio...), without
+/// pacing surcharges. Today against the average of the days before it in the chosen period, the clean streak, and
+/// the personal goal when there is one. The charts below show the same days in detail.
+public struct InsightsSummaryCard: View {
     let snap: ShomerSnapshot
-    var compact = false
+    let period: Int
+    let goal: Int?
+    let streak: Int
+    var compact: Bool
 
-    public init(snap: ShomerSnapshot, compact: Bool = false) {
+    public init(snap: ShomerSnapshot, period: Int, goal: Int?, streak: Int, compact: Bool = false) {
         self.snap = snap
+        self.period = period
+        self.goal = goal
+        self.streak = streak
         self.compact = compact
     }
 
-    private struct Day: Identifiable {
-        let id: Int
-        let date: Date
-        let minutes: Int
-        let average: Double?
-        let isToday: Bool
-    }
-
     public var body: some View {
-        if let hist = snap.entertainment?.history, hist.count >= 2 {
-            let days = build(hist)
-            let today = Double(hist.last ?? 0)
-            // the week before today: a day still in progress would pull the average down
-            let prior = hist.dropLast().suffix(7)
-            let avg = prior.isEmpty ? 0 : Double(prior.reduce(0, +)) / Double(prior.count)
-            let delta = today - avg
+        let hist = snap.entertainment?.history ?? []
+        let today = Double(hist.last ?? 0)
+        let avg = Self.average(hist, period: period)
+        let delta = today - avg
+        let figures = [
+            Figure(title: "Today", value: ShomerFormat.hm(today), color: nil),
+            Figure(title: "\(period)-day average", value: ShomerFormat.hm(avg), color: nil),
+            Figure(title: delta <= 0 ? "Under average" : "Over average",
+                   value: (delta <= 0 ? "−" : "+") + ShomerFormat.hm(abs(delta)),
+                   color: delta <= 0 ? ShomerColors.ok : ShomerColors.warn),
+            Figure(title: "Clean streak", value: "\(streak) \(streak == 1 ? "day" : "days")", color: streak > 0 ? ShomerColors.accent : nil),
+        ]
 
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Entertainment").font(.headline)
-                        Text("Every limited site and app, real minutes").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Entertainment").font(.headline)
+                Text("Every limited site and app, in real minutes").font(.caption).foregroundStyle(.secondary)
+            }
+
+            if compact {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
+                    GridRow { figureView(figures[0]); figureView(figures[1]) }
+                    GridRow { figureView(figures[2]); figureView(figures[3]) }
                 }
-
-                HStack(spacing: compact ? 16 : 28) {
-                    figure("Today", ShomerFormat.hm(today), nil)
-                    figure("7-day average", ShomerFormat.hm(avg), nil)
-                    figure(delta <= 0 ? "Under average" : "Over average",
-                           (delta <= 0 ? "−" : "+") + ShomerFormat.hm(abs(delta)),
-                           delta <= 0 ? ShomerColors.ok : ShomerColors.warn)
+            } else {
+                HStack(alignment: .top, spacing: 28) {
+                    ForEach(figures) { figureView($0) }
                     Spacer(minLength: 0)
                 }
-
-                Chart(days) { d in
-                    BarMark(x: .value("Day", d.date, unit: .day), y: .value("Minutes", d.minutes))
-                        .foregroundStyle(d.isToday ? ShomerColors.accent : ShomerColors.accent.opacity(0.35))
-                        .cornerRadius(3)
-                    if let a = d.average {
-                        LineMark(x: .value("Day", d.date, unit: .day), y: .value("7-day average", a))
-                            .foregroundStyle(ShomerColors.warn)
-                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
-                            .interpolationMethod(.monotone)
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(position: .leading) { v in
-                        AxisGridLine()
-                        AxisValueLabel { if let m = v.as(Int.self) { Text(ShomerFormat.hm(Double(m))) } }
-                    }
-                }
-                .chartXAxis {
-                    AxisMarks(values: .stride(by: .day, count: 7)) { _ in
-                        AxisGridLine()
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                    }
-                }
-                .frame(height: compact ? 130 : 160)
-
-                HStack(spacing: 14) {
-                    legend(ShomerColors.accent, "Minutes that day")
-                    legend(ShomerColors.warn, "7-day average")
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
             }
-            .padding(compact ? 14 : 18)
+
+            if let goal, goal > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: min(1, today / Double(goal)))
+                        .tint(today > Double(goal) ? ShomerColors.warn : ShomerColors.ok)
+                    Text(today > Double(goal)
+                         ? "\(ShomerFormat.hm(today - Double(goal))) past your \(ShomerFormat.hm(Double(goal))) goal today"
+                         : "\(ShomerFormat.hm(Double(goal) - today)) left of your \(ShomerFormat.hm(Double(goal))) goal today")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
-    private func build(_ hist: [Int]) -> [Day] {
-        let cal = Calendar.current
-        let dates: [Date] = snap.days.count == hist.count
-            ? snap.days.map { Self.parse($0) ?? Date() }
-            : hist.indices.map { cal.date(byAdding: .day, value: $0 - (hist.count - 1), to: Date()) ?? Date() }
-        return hist.indices.map { i in
-            let window = hist[max(0, i - 6)...i]
-            return Day(id: i, date: dates[i], minutes: hist[i], average: i >= 6 ? Double(window.reduce(0, +)) / Double(window.count) : nil, isToday: i == hist.count - 1)
-        }
+    private struct Figure: Identifiable {
+        let title: String
+        let value: String
+        let color: Color?
+        var id: String { title }
     }
 
-    private static func parse(_ key: String) -> Date? {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = .current
-        return f.date(from: key)
-    }
-
-    private func figure(_ title: String, _ value: String, _ color: Color?) -> some View {
+    private func figureView(_ f: Figure) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(compact ? .headline : .title3.weight(.semibold)).monospacedDigit().foregroundStyle(color ?? .primary)
+            Text(f.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(f.value)
+                .font(compact ? .title3.weight(.semibold) : .title2.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(f.color ?? .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
+        .frame(maxWidth: compact ? .infinity : nil, alignment: .leading)
     }
 
-    private func legend(_ c: Color, _ t: String) -> some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 10, height: 4)
-            Text(t)
-        }
+    /// The average of the days before today inside the period. Today is still going, so it would pull it down.
+    public static func average(_ hist: [Int], period: Int) -> Double {
+        let prior = hist.dropLast().suffix(max(1, period))
+        return prior.isEmpty ? 0 : Double(prior.reduce(0, +)) / Double(prior.count)
     }
 }
