@@ -33,9 +33,6 @@ struct PhoneTodayView: View {
             }
             .shomerPage("Today")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    InteractiveShomerMark(style: store.prefs.animStyle, sound: store.prefs.soundStyle, size: 30, startOpen: snap.state.focus == nil)
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     PhoneConnectionPill()
                 }

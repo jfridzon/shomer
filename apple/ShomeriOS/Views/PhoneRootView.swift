@@ -261,10 +261,34 @@ struct PhoneAuthSheet: View {
 /// The page background and title every tab shares: the soft Shomer backdrop under a native large title.
 extension View {
     func shomerPage(_ title: String) -> some View {
-        self
+        modifier(PhonePageChrome(title: title))
+    }
+}
+
+/// Every tab: the backdrop, the large title, and the Shomer lock centered at the top (tap it to replay the lock).
+private struct PhonePageChrome: ViewModifier {
+    @Environment(PhoneStore.self) private var store
+    let title: String
+
+    func body(content: Content) -> some View {
+        content
             .background(ShomerAmbientBackdrop())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .principal) { mark }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .principal) { mark }
+                }
+            }
+    }
+
+    private var mark: some View {
+        InteractiveShomerMark(style: store.prefs.animStyle, sound: store.prefs.soundStyle, size: 40,
+                              startOpen: store.snapshot?.state.focus == nil)
+            .accessibilityLabel("Shomer")
     }
 }
 
