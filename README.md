@@ -30,7 +30,9 @@
 
 - **Shared Limits & Nested Sub-Limits**: Group sites into a single daily budget (e.g., *Social: 45m/day* across Instagram & Threads) and optionally cap any individual domain inside that group (e.g., *instagram.com: 20m/day*).
 - **Continuous Session Pacing (Anti-Binge)**: Prevent marathon sessions without sacrificing a fair daily allowance. After a configurable grace window, uninterrupted dwell ramps a live burn multiplier (`1.0x -> maxMultiplier`) and resets after a cooldown or break.
-- **Focus Mode & Auto-Return**: Lock limited sites on demand via preset buttons, fractional custom durations (down to seconds), or an exact **Until HH:MM** wall-clock cutoff. Blocked browser tabs render an interactive `/blocked` experience and reload the original destination automatically the moment Focus or cooldown ends.
+- **Focus Mode & Auto-Return**: Lock limited sites on demand via preset buttons, an exact length, or an **Until HH:MM** end time. Blocked browser tabs render an interactive `/blocked` experience and reload the original destination automatically the moment Focus or cooldown ends.
+- **Time Yourself, Live**: On a limited site or app the menu bar becomes a running timer (`36:12 / 1h`), mirrored on the iPhone Lock Screen as a Live Activity, with today's entertainment total, an optional personal daily goal, and a break reminder after a long sitting.
+- **Your Phone as a Remote**: Over Wi-Fi the iPhone app sees everything and can do everything that tightens: start Focus, add or lower limits, block sites on a schedule. Loosening stays on the computer, behind the password.
 - **Targeted Path Blocking**: Block distracting feeds such as **YouTube Shorts** (`youtube.com/shorts/...` -> `youtube.com`) without breaking normal YouTube access.
 - **Commitment Gates (Firm & Guardian Locked)**: Tightening changes apply immediately. Any loosening (raising a limit or sub-limit, increasing grace time, unblocking, ending Focus, weakening commitments, or uninstalling) requires password/guardian proof plus a cancellable waiting period (`15m` or `24h`), with PBKDF2-SHA256 verification and brute-force lockout.
 - **True Enforcement Below the Browser**: Reconciles `/etc/hosts` and enterprise browser policies (`URLBlocklist`, `WebsiteFilter`, SafeSearch, Cloudflare Family DoH, proxy extension locks, and incognito controls) across **Chrome, Edge, Brave, Arc, Dia, Vivaldi, Opera, Firefox, and Safari** every 60 seconds.
@@ -54,6 +56,15 @@
         <img src="docs/images/mac-limits-light.png" alt="Shomer Limits view with shared budgets, nested sub-limits, and anti-binge pacing">
       </picture>
       <br><sub><b>Desktop · Limits &amp; Sub-Limits</b> — Shared daily budgets, per-site inner caps, and session pacing rules.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/iphone-dark.png">
+        <img src="docs/images/iphone-light.png" width="760" alt="Shomer iPhone app: Today with the live timer, Limits, and Insights">
+      </picture>
+      <br><sub><b>iPhone · Today, Limits &amp; Insights</b> — The live timer and today's total, every rule in one list, and each day against your average and goal.</sub>
     </td>
   </tr>
 </table>

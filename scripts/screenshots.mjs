@@ -4,7 +4,8 @@
 //     apple/build/ios-sim has a simulator build (see apple/README.md)
 //   - with --web: the phone web app and the /blocked page (not used by the README any more)
 // While capturing, a fake browser helper keeps a YouTube video in front so the live timer has something to show.
-// Usage: node scripts/screenshots.mjs [--web] [--no-sim] [--keep]   (--keep leaves the demo service running)
+//   - with --device: native iOS on a connected, unlocked iPhone (install it first: apple/scripts/install-ios.sh)
+// Usage: node scripts/screenshots.mjs [--web] [--no-sim] [--device] [--keep]   (--keep leaves the demo service running)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -123,6 +124,46 @@ try {
       }
     } catch (e) {
       console.error('Simulator capture skipped:', e.message);
+    }
+  }
+
+  // Native iOS on a connected iPhone (--device): the installed app runs in snapshot mode against this demo over Wi-Fi.
+  // Its real pairing, widgets and Live Activity are untouched (see apple/ShomeriOS/PhoneSnapshots.swift).
+  if (process.argv.includes('--device')) {
+    // the address of the interface that carries the default route (Wi-Fi, or the iPhone's own hotspot)
+    const iface = execFileSync('route', ['-n', 'get', 'default'], { encoding: 'utf8' }).match(/interface: (\S+)/)?.[1] || 'en0';
+    const ip = process.env.SHOMER_LAN_IP || Object.values(os.networkInterfaces()[iface] || []).find(a => a.family === 'IPv4')?.address;
+    if (!ip) throw new Error(`No IPv4 address on ${iface}; set SHOMER_LAN_IP`);
+    const devPair = b64url(new TextEncoder().encode(JSON.stringify({ k: c.sync.pairKey, n: c.deviceName, p: 'mac', l: `http://${ip}:${LAN}` })));
+    const listFile = path.join(root, 'devices.json');
+    execFileSync('xcrun', ['devicectl', 'list', 'devices', '--json-output', listFile], { stdio: 'ignore' });
+    const dev = JSON.parse(fs.readFileSync(listFile, 'utf8')).result.devices
+      .find(d => d.hardwareProperties?.platform === 'iOS' && d.hardwareProperties?.reality === 'physical' && d.connectionProperties?.tunnelState !== 'unavailable');
+    if (!dev) throw new Error('No connected iPhone');
+    const id = dev.identifier, bundle = 'io.github.jfridzon.shomer';
+    const env = JSON.stringify({ SHOMER_PHONE_SNAPS: '1', SHOMER_SIM_PAIR: `#p=${devPair}` });
+    execFileSync('xcrun', ['devicectl', 'device', 'process', 'launch', '--device', id, '--terminate-existing', '--environment-variables', env, bundle], { stdio: 'inherit' });
+    const pulled = path.join(root, 'phone');
+    let done = false;
+    for (let i = 0; i < 40 && !done; i++) {
+      await wait(5000);
+      await sendAgent();
+      fs.rmSync(pulled, { recursive: true, force: true });
+      try {
+        execFileSync('xcrun', ['devicectl', 'device', 'copy', 'from', '--device', id, '--domain-type', 'appDataContainer',
+          '--domain-identifier', bundle, '--source', 'Documents/snaps', '--destination', pulled], { stdio: 'ignore' });
+      } catch {}
+      if (fs.existsSync(path.join(pulled, 'error.txt'))) throw new Error(fs.readFileSync(path.join(pulled, 'error.txt'), 'utf8'));
+      done = fs.existsSync(path.join(pulled, 'done.txt'));
+    }
+    if (!done) throw new Error('iPhone capture timed out (is the phone unlocked?)');
+    // back to the real computer
+    execFileSync('xcrun', ['devicectl', 'device', 'process', 'launch', '--device', id, '--terminate-existing', bundle], { stdio: 'ignore' });
+    for (const mode of ['dark', 'light']) {
+      const shots = ['today', 'limits', 'insights'].map(t => path.join(pulled, `phone-${t}-${mode}.png`));
+      const out = path.join(outDir, `iphone-${mode}.png`);
+      execFileSync('swift', [path.join(repo, 'scripts/phone-frame.swift'), out, mode, ...shots], { stdio: 'inherit' });
+      console.log(`Captured ${out}`);
     }
   }
 
