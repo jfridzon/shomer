@@ -9,6 +9,7 @@ struct ShomerWidgetsBundle: WidgetBundle {
         TodayLimitsWidget()
         FocusControlWidget()
         FocusLiveActivityWidget()
+        SessionLiveActivityWidget()
     }
 }
 
@@ -242,5 +243,142 @@ struct FocusLiveActivityWidget: Widget {
                     .foregroundStyle(ShomerColors.accent)
             }
         }
+    }
+}
+
+// MARK: - Live timer ("time yourself")
+
+/// Time used of the limit in front of you on the Mac, ticking, and today's entertainment total. One slim row on the
+/// Lock Screen; a ring and the stopwatch in the Dynamic Island. iPhone Live Activities also show in the Mac's menu
+/// bar (macOS 26), so this stays narrow there too.
+struct SessionLiveActivityWidget: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: SessionActivityAttributes.self) { context in
+            let st = context.state
+            let live = st.counting && !context.isStale
+            HStack(alignment: .center, spacing: 12) {
+                SessionRing(state: st, live: live, stale: context.isStale)
+                    .frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(st.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text(context.isStale ? "Open Shomer to refresh" : live ? "Today" : "Paused · today")
+                        if !context.isStale {
+                            EntertainmentText(state: st, live: live)
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    UsedText(state: st, live: live)
+                        .font(.system(.title3, design: .rounded).weight(.semibold))
+                        .foregroundStyle(context.isStale ? .secondary : st.isLow ? ShomerColors.warn : .primary)
+                        .frame(width: 78, alignment: .trailing)
+                    Text("/ " + ShomerFormat.limitShort(st.allowedSec))
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .activityBackgroundTint(Color.black.opacity(0.68))
+            .activitySystemActionForegroundColor(ShomerColors.accent)
+        } dynamicIsland: { context in
+            let st = context.state
+            let live = st.counting && !context.isStale
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    HStack(spacing: 8) {
+                        SessionRing(state: st, live: live, stale: context.isStale).frame(width: 26, height: 26)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(st.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            if st.group != st.name {
+                                Text(st.group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        UsedText(state: st, live: live)
+                            .font(.system(.title3, design: .rounded).weight(.semibold))
+                            .foregroundStyle(st.isLow ? ShomerColors.warn : .primary)
+                            .frame(width: 74, alignment: .trailing)
+                        Text("/ " + ShomerFormat.limitShort(st.allowedSec)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    HStack(spacing: 4) {
+                        Text("Entertainment today")
+                        EntertainmentText(state: st, live: live)
+                        Spacer()
+                        Text(context.attributes.deviceName)
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
+            } compactLeading: {
+                SessionRing(state: st, live: live, stale: context.isStale).frame(width: 18, height: 18)
+            } compactTrailing: {
+                UsedText(state: st, live: live)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(st.isLow ? ShomerColors.warn : .primary)
+                    .frame(width: 50, alignment: .trailing)
+            } minimal: {
+                SessionRing(state: st, live: live, stale: context.isStale).frame(width: 18, height: 18)
+            }
+        }
+    }
+}
+
+/// The stopwatch: ticks while time counts, stands still when paused.
+private struct UsedText: View {
+    let state: SessionActivityAttributes.ContentState
+    let live: Bool
+    var body: some View {
+        if live && state.limitEnd > Date() {
+            Text(timerInterval: state.usedStart...state.limitEnd, countsDown: false)
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+        } else {
+            Text(ShomerFormat.stopwatch(state.usedSec)).monospacedDigit()
+        }
+    }
+}
+
+private struct EntertainmentText: View {
+    let state: SessionActivityAttributes.ContentState
+    let live: Bool
+    var body: some View {
+        if live {
+            Text(timerInterval: state.entertainmentStart...state.entertainmentStart.addingTimeInterval(86_400), countsDown: false)
+                .monospacedDigit()
+        } else {
+            Text(ShomerFormat.stopwatch(state.entertainmentSec)).monospacedDigit()
+        }
+    }
+}
+
+/// How much of the limit is gone, as a ring that fills on its own while the time counts.
+private struct SessionRing: View {
+    let state: SessionActivityAttributes.ContentState
+    let live: Bool
+    let stale: Bool
+    var body: some View {
+        let tint = stale ? Color.secondary : state.isLow ? ShomerColors.warn : ShomerColors.accentBright
+        Group {
+            if live && state.limitEnd > Date() {
+                ProgressView(timerInterval: state.usedStart...state.limitEnd, countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() })
+            } else {
+                ProgressView(value: state.allowedSec > 0 ? min(1, state.usedSec / state.allowedSec) : 0)
+            }
+        }
+        .progressViewStyle(.circular)
+        .tint(tint)
     }
 }

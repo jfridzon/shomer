@@ -41,15 +41,26 @@ async function idleSeconds() {
   return ns ? Number(ns) / 1e9 : 0;
 }
 
+/** Who keeps the display awake: a browser playing video (media) and every app doing so by name (playing, e.g. Stremio). */
 async function videoPlaying() {
   const out = (await run('/usr/bin/pmset', ['-g', 'assertions'])).out;
-  return out.split('\n').some(l => /^\s*pid \d+\(/.test(l) && /PreventUserIdleDisplaySleep/.test(l) && /(Chrome|Safari|WebKit|Firefox|Arc|Edge|Brave|Dia|Opera|Vivaldi|Chromium|Video|Media)/i.test(l));
+  const lines = out.split('\n').filter(l => /^\s*pid \d+\(/.test(l) && /PreventUserIdleDisplaySleep/.test(l));
+  const media = lines.some(l => /(Chrome|Safari|WebKit|Firefox|Arc|Edge|Brave|Dia|Opera|Vivaldi|Chromium|Video|Media)/i.test(l));
+  const playing = [...new Set(lines.map(l => /^\s*pid \d+\(([^)]+)\)/.exec(l)?.[1]).filter(Boolean))];
+  return { media, playing };
 }
 
 export async function sample() {
   const f = await front();
-  const [url, idle, media] = await Promise.all([f.id && isBrowser(f.id) ? tabURL(f.id) : null, idleSeconds(), videoPlaying()]);
-  return { app: f.name, bundle: f.id, browser: isBrowser(f.id), url, idle, media };
+  const [url, idle, v] = await Promise.all([f.id && isBrowser(f.id) ? tabURL(f.id) : null, idleSeconds(), videoPlaying()]);
+  return { app: f.name, bundle: f.id, browser: isBrowser(f.id), url, idle, media: v.media, playing: v.playing };
+}
+
+/** Close an app whose limit ran out: ask it to quit, and end it if it is still running a few seconds later. */
+export async function quitApp({ bundle, proc }) {
+  if (bundle) await run('/usr/bin/osascript', ['-e', `tell application id "${q(bundle)}" to quit`], 4000);
+  await new Promise(r => setTimeout(r, 2500));
+  if (proc && (await run('/usr/bin/pgrep', ['-x', proc])).ok) await run('/usr/bin/pkill', ['-TERM', '-x', proc]);
 }
 
 /** Send the front tab of this browser to the "blocked" page (skipping if already there so it never double-loads). */

@@ -262,3 +262,21 @@ test('pacing: continuous sessions escalate from green 1x to amber and red, then 
   assert.equal(eng.snapshot().state.limits[0].pacing.zone, 'green');
   assert.equal(eng.snapshot().state.limits[0].pacing.multiplier, 1);
 });
+
+test('snapshot: live session and entertainment total for the site in front', async () => {
+  const { Engine } = await import('../src/core/engine.js');
+  const mem = {}; let t = new Date(2026, 0, 5, 12, 0, 0).getTime();
+  const store = { read: (n, f) => mem[n] ?? (typeof f === 'function' ? f() : f), write: (n, v) => { mem[n] = v; } };
+  const e = new Engine({ store, now: () => t }).load();
+  await e.submit({ type: 'setup.finish', level: 'off' });
+  await e.submit({ type: 'limit.add', name: 'Social', sites: ['instagram.com', 'tiktok.com'], minutes: 60, days: [0, 1, 2, 3, 4, 5, 6] });
+  e.report({ url: 'https://www.tiktok.com/foryou', app: 'Arc', idle: 1 });
+  await e.tick();
+  for (let i = 0; i < 30; i++) { t += 2000; e.report({ url: 'https://www.tiktok.com/foryou', app: 'Arc', idle: 1 }); await e.tick(); }
+  const snap = e.snapshot();
+  assert.equal(snap.live.session.group, 'Social');
+  assert.equal(snap.live.session.counting, true);
+  assert.equal(snap.live.session.allowedSec, 3600);
+  assert.ok(Math.abs(snap.live.session.usedSec - 60) < 3);
+  assert.ok(Math.abs(snap.entertainment.usedSec - 60) < 3);
+});

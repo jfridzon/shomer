@@ -41,10 +41,13 @@ public struct MacLimitsView: View {
                                 HStack(spacing: 12) {
                                     SiteIconView(domain: l.sites.first ?? "", url: store.iconURL(for: l.sites.first ?? ""))
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(l.name).font(.headline)
+                                        HStack(spacing: 6) {
+                                            Text(l.name).font(.headline)
+                                            if l.isTrial { TrialBadge() }
+                                        }
                                         let subSummary = (l.sublimits ?? [:]).map { "\(ShomerFormat.siteName($0.key)) ≤ \($0.value)m" }.joined(separator: " · ")
                                         let paceSummary = l.pacing?.enabled == true ? "Pace \(String(format: "%.1f×", l.pacing?.maxMultiplier ?? 2.5))" : ""
-                                        let meta = [l.sites.joined(separator: ", "), subSummary, paceSummary].filter { !$0.isEmpty }.joined(separator: " · ")
+                                        let meta = [l.isApp ? "Mac app + \(l.sites.joined(separator: ", "))" : l.sites.joined(separator: ", "), subSummary, paceSummary].filter { !$0.isEmpty }.joined(separator: " · ")
                                         Text(meta).font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
@@ -85,7 +88,14 @@ public struct MacLimitsView: View {
             .padding(.bottom, 22)
         }
         .sheet(isPresented: $showAdd) { MacLimitEditorSheet(snap: snap, existing: nil) }
-        .sheet(item: $editing) { lim in MacLimitEditorSheet(snap: snap, existing: lim) }
+        .sheet(item: $editing) { lim in
+            if lim.isApp {
+                AppLimitEditor(limit: lim, status: snap.state.limits.first { $0.id == lim.id }) { cmd, ok in await store.act(cmd, ok: ok) }
+                    .frame(width: 460, height: 520)
+            } else {
+                MacLimitEditorSheet(snap: snap, existing: lim)
+            }
+        }
     }
 }
 

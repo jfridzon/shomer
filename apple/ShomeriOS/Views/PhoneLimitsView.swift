@@ -34,10 +34,13 @@ struct PhoneLimitsView: View {
                                     HStack(spacing: 12) {
                                         SiteIconView(domain: lim.sites.first ?? "", url: store.iconURL(for: lim.sites.first ?? ""))
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(lim.name).font(.headline).foregroundStyle(.primary)
+                                            HStack(spacing: 6) {
+                                                Text(lim.name).font(.headline).foregroundStyle(.primary)
+                                                if lim.isTrial { TrialBadge() }
+                                            }
                                             let sub = (lim.sublimits ?? [:]).map { "\(ShomerFormat.siteName($0.key)) ≤ \($0.value)m" }.joined(separator: " · ")
                                             let pace = lim.pacing?.enabled == true ? "Pace \(String(format: "%.1f×", lim.pacing?.maxMultiplier ?? 2.5))" : ""
-                                            let meta = [lim.sites.joined(separator: ", "), sub, pace].filter { !$0.isEmpty }.joined(separator: " · ")
+                                            let meta = [lim.isApp ? "Mac app + \(lim.sites.joined(separator: ", "))" : lim.sites.joined(separator: ", "), sub, pace].filter { !$0.isEmpty }.joined(separator: " · ")
                                             Text(meta).font(.caption).foregroundStyle(.secondary)
                                         }
                                         Spacer()
@@ -97,7 +100,14 @@ struct PhoneLimitsView: View {
             .refreshable { await store.refresh() }
             .sheet(isPresented: $showAdd) { PhoneAddLimitSheet() }
             .sheet(isPresented: $showBlock) { PhoneBlockSiteSheet(deviceName: snap.config.deviceName) }
-            .sheet(item: $editing) { lim in PhoneEditLimitSheet(snap: snap, limit: lim) }
+            .sheet(item: $editing) { lim in
+                if lim.isApp {
+                    AppLimitEditor(limit: lim, status: snap.state.limits.first { $0.id == lim.id }) { cmd, ok in await store.act(cmd, ok: ok) }
+                        .presentationDetents([.medium, .large])
+                } else {
+                    PhoneEditLimitSheet(snap: snap, limit: lim)
+                }
+            }
         }
     }
 }

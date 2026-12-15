@@ -84,6 +84,23 @@ struct PhoneSettingsView: View {
                             .padding(14)
 
                             Divider()
+                            Toggle(isOn: Binding(
+                                get: { store.prefs.liveTimerEnabled },
+                                set: { on in
+                                    store.prefs.liveTimerEnabled = on
+                                    if let snap = store.snapshot { Task { await ShomerLiveActivity.syncSession(with: snap) } }
+                                }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Live timer")
+                                    Text("On the Lock Screen while you are on a limited site on your Mac.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .tint(ShomerColors.accent)
+                            .padding(14)
+
+                            Divider()
                             HStack {
                                 Text("Lock animation")
                                 Spacer()

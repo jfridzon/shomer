@@ -148,6 +148,11 @@ public final class PhoneStore {
 
     public func act(_ cmd: ShomerCommand, ok: String? = nil) async {
         guard let client, let snap = snapshot else { return }
+        // An app limit on trial (Stremio) changes freely from the phone too: no password, no "on the computer".
+        if case .string(let id) = cmd.payload["id"], snap.config.limits.first(where: { $0.id == id })?.isTrial == true {
+            await send(client: client, cmd: cmd, ok: ok)
+            return
+        }
         let kind = ShomerCommand.classify(cmd, against: snap.config)
         if kind == .loosen, let msg = snap.managed?.phone {
             showToast(msg)

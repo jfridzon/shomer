@@ -127,6 +127,11 @@ public struct ShomerCommand: Encodable, Equatable, Sendable {
         ShomerCommand(type: "limit.remove", payload: ["id": .string(id)])
     }
 
+    /// End (trial: false) or restart the trial of an app limit such as Stremio.
+    public static func appTrial(id: String, trial: Bool) -> ShomerCommand {
+        ShomerCommand(type: "app.trial", payload: ["id": .string(id), "trial": .bool(trial)])
+    }
+
     public static func limitExtend(id: String, minutes: Int) -> ShomerCommand {
         ShomerCommand(type: "limit.extend", payload: ["id": .string(id), "minutes": .int(minutes)])
     }

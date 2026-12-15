@@ -25,6 +25,43 @@ public struct FocusActivityAttributes: ActivityAttributes {
     }
 }
 
+/// The live timer on the Lock Screen and in the Dynamic Island: time used of the limit in front of you on the Mac,
+/// plus today's entertainment total. Both tick on their own from `anchor`, so they stay right between updates.
+public struct SessionActivityAttributes: ActivityAttributes {
+    public struct ContentState: Codable, Hashable {
+        public var limitId: String
+        public var name: String
+        public var group: String
+        public var usedSec: Double
+        public var allowedSec: Double
+        public var entertainmentSec: Double
+        public var counting: Bool
+        public var anchor: Date
+
+        public init(limitId: String, name: String, group: String, usedSec: Double, allowedSec: Double, entertainmentSec: Double, counting: Bool, anchor: Date) {
+            self.limitId = limitId
+            self.name = name
+            self.group = group
+            self.usedSec = usedSec
+            self.allowedSec = allowedSec
+            self.entertainmentSec = entertainmentSec
+            self.counting = counting
+            self.anchor = anchor
+        }
+
+        /// When the "used" stopwatch would have read 0:00, so a system timer can count from it.
+        public var usedStart: Date { anchor.addingTimeInterval(-usedSec) }
+        /// When the limit runs out if the time keeps counting.
+        public var limitEnd: Date { usedStart.addingTimeInterval(allowedSec) }
+        public var entertainmentStart: Date { anchor.addingTimeInterval(-entertainmentSec) }
+        public var isLow: Bool { allowedSec - usedSec <= 300 }
+    }
+
+    public var deviceName: String
+
+    public init(deviceName: String) { self.deviceName = deviceName }
+}
+
 public enum ShomerLiveActivity {
     @MainActor private static var endTask: Task<Void, Never>?
 
@@ -96,6 +133,39 @@ public enum ShomerLiveActivity {
             for act in existing {
                 await act.end(nil, dismissalPolicy: .immediate)
             }
+        }
+        await syncSession(with: snapshot)
+    }
+
+    /// Start, update or end the live timer from a fresh snapshot.
+    @MainActor
+    public static func syncSession(with snapshot: ShomerSnapshot) async {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let prefs = ShomerAppGroup.read(UserPreferences.self, filename: "preferences.json") ?? UserPreferences()
+        let existing = Activity<SessionActivityAttributes>.activities
+        guard prefs.liveTimerEnabled, snapshot.state.focus == nil, let s = snapshot.live?.session else {
+            for act in existing { await act.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
+        let now = Date()
+        let state = SessionActivityAttributes.ContentState(
+            limitId: s.id + (s.sub ?? ""), name: s.name, group: s.group, usedSec: s.usedSec, allowedSec: s.allowedSec,
+            entertainmentSec: snapshot.entertainment?.usedSec ?? s.usedSec, counting: s.counting, anchor: now)
+        // Without push updates the phone only hears from the Mac while Shomer is open, so the timer keeps going on its
+        // own and turns grey ("stale") when the limit would run out, or after 20 minutes without news.
+        let stale = now.addingTimeInterval(max(30, min(s.leftSec, 20 * 60)))
+        let content = ActivityContent(state: state, staleDate: stale)
+        if let act = existing.first(where: { $0.activityState == .active }) {
+            let old = act.content.state
+            // skip updates that would show the same thing: same limit, same counting, and within 5 s of where it is
+            let drift = abs(old.usedStart.timeIntervalSince(state.usedStart))
+            if old.limitId == state.limitId && old.counting == state.counting && old.allowedSec == state.allowedSec && drift < 5
+                && abs(old.entertainmentStart.timeIntervalSince(state.entertainmentStart)) < 5 { return }
+            await act.update(content)
+            for other in existing where other.id != act.id { await other.end(nil, dismissalPolicy: .immediate) }
+        } else {
+            for old in existing { await old.end(nil, dismissalPolicy: .immediate) }
+            _ = try? Activity.request(attributes: SessionActivityAttributes(deviceName: snapshot.config.deviceName), content: content)
         }
     }
 }

@@ -41,6 +41,7 @@ async function post(path, body) {
 
 const recent = new Map(); // canonical domain -> { url, at, cleanPolls }
 let lastRedirectAt = 0;
+let lastQuitAt = 0;
 
 function logAgent(msg) {
   try {
@@ -59,7 +60,7 @@ async function loop() {
     let s = null;
     try {
       s = await P.sample();
-      const r = await post('/api/agent', { url: s.url, app: s.app, idle: s.idle, media: s.media });
+      const r = await post('/api/agent', { url: s.url, app: s.app, bundle: s.bundle, idle: s.idle, media: s.media, playing: s.playing || [] });
       const urlStr = s.url || '';
       const host = hostOf(urlStr);
       const onBlocked = !urlStr || host === '127.0.0.1' || host === 'localhost' || urlStr.includes('/blocked');
@@ -105,11 +106,11 @@ async function loop() {
         await P.redirect(s, r.redirect);
         await wait(1200);
       }
-      if (r.killApp && process.platform === 'darwin') {
-        logAgent(`sandbox-quit ${r.killApp}`);
-        try { const { execFile } = await import('node:child_process'); execFile('osascript', ['-e', `tell application "${r.killApp.replace(/"/g, '')}" to quit`]); } catch {}
-        await P.notify(`${r.killApp} daily sandbox limit reached.`);
-        await wait(3000);
+      // an app limit ran out (or Focus / the curfew is on): close the app, at most every 10 seconds
+      if (r.killApp && P.quitApp && Date.now() - lastQuitAt > 10000) {
+        lastQuitAt = Date.now();
+        logAgent(`quit ${r.killApp.bundle || r.killApp.name} reason=${r.killApp.reason}`);
+        await P.quitApp(r.killApp);
       }
       for (const n of r.notes || []) await P.notify(n);
     } catch { await wait(4000); }

@@ -173,13 +173,25 @@ final class ShomerWindowController: NSObject, NSWindowDelegate {
 
 // MARK: - Menu Bar Status Item
 
+/// The menu bar item. On a site or app with a limit it becomes the live timer ("36:12 / 1h", ticking every second):
+/// the idea is that timing yourself makes you spend the time on purpose. Click it for the details and today's
+/// entertainment total. Off a limited site it is just the Shomer mark.
+@MainActor
 final class ShomerMenuBar: NSObject, NSMenuDelegate {
+    private static let showTimerKey = "ShomerMenuBarTimer"
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
     var openHandler: () -> Void = {}
     private var summary: [(String, String)] = []
     private var focusActive = false
-    private var timer: Timer?
+    private var pollTimer: Timer?
+    private var tickTimer: Timer?
+    private let tracker = LiveTimerTracker()
+    private var liveItems: [NSMenuItem] = []
+    private var showTimer: Bool {
+        get { UserDefaults.standard.object(forKey: Self.showTimerKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Self.showTimerKey); render() }
+    }
 
     override init() {
         super.init()
@@ -187,14 +199,30 @@ final class ShomerMenuBar: NSObject, NSMenuDelegate {
             img.isTemplate = true
             img.size = NSSize(width: 14, height: 18)
             item.button?.image = img
+            item.button?.imagePosition = .imageLeft
         } else {
             item.button?.title = "Shomer"
         }
         item.button?.toolTip = "Shomer"
         menu.delegate = self
         item.menu = menu
-        timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in self?.poll() }
+        schedulePoll(every: 4)
+        let tick = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.render() }
+        }
+        RunLoop.main.add(tick, forMode: .common) // keeps ticking while the menu is open
+        tickTimer = tick
         poll()
+    }
+
+    private func schedulePoll(every sec: TimeInterval) {
+        if let t = pollTimer, t.timeInterval == sec { return }
+        pollTimer?.invalidate()
+        let t = Timer(timeInterval: sec, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.poll() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        pollTimer = t
     }
 
     func poll() {
@@ -202,40 +230,88 @@ final class ShomerMenuBar: NSObject, NSMenuDelegate {
         var req = URLRequest(url: url, timeoutInterval: 5)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         URLSession.shared.dataTask(with: req) { data, _, _ in
-            guard let data else { return }
-            if let snap = try? JSONDecoder().decode(ShomerSnapshot.self, from: data) {
-                Task { @MainActor in
-                    ShomerNotifier.shared.process(snapshot: snap)
-                }
-            }
-            guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let st = j["state"] as? [String: Any],
-                  let lims = st["limits"] as? [[String: Any]] else { return }
-            var rows: [(String, String)] = []
-            var inFocus = false
-            if let f = st["focus"] as? [String: Any], let end = f["end"] as? Double {
-                inFocus = true
-                rows.append(("Focus", "until " + DateFormatter.localizedString(from: Date(timeIntervalSince1970: end / 1000), dateStyle: .none, timeStyle: .short)))
-            }
-            for l in lims where (l["applies"] as? Bool) == true {
-                let name = l["name"] as? String ?? ""
-                let left = Int(((l["leftSec"] as? Double) ?? 0) / 60)
-                let status = l["status"] as? String ?? ""
-                var txt = status == "off" ? "done for today" : status == "cooldown" ? "break" : left >= 60 ? "\(left / 60)h \(left % 60)m left" : "\(left)m left"
-                if let p = l["pacing"] as? [String: Any], (p["enabled"] as? Bool) == true, let mult = p["multiplier"] as? Double, mult > 1.05 {
-                    txt += String(format: " · %.1f×", mult)
-                }
-                rows.append((name, txt))
-            }
-            DispatchQueue.main.async {
-                self.summary = rows
-                self.focusActive = inFocus
-            }
+            guard let data, let snap = try? JSONDecoder().decode(ShomerSnapshot.self, from: data) else { return }
+            Task { @MainActor in self.apply(snap) }
         }.resume()
+    }
+
+    private func apply(_ snap: ShomerSnapshot) {
+        ShomerNotifier.shared.process(snapshot: snap)
+        tracker.ingest(snap)
+        var rows: [(String, String)] = []
+        if let f = snap.state.focus {
+            rows.append(("Focus", "until " + ShomerFormat.timeOf(f.end)))
+        }
+        for l in snap.state.limits where l.applies {
+            var txt = l.status == "off" ? "done for today" : l.status == "cooldown" ? "break" : "\(ShomerFormat.hm(l.leftSec / 60)) left"
+            if l.trial == true { txt += " · trial" }
+            if let p = l.pacing, p.enabled, p.multiplier > 1.05 { txt += String(format: " · %.1f×", p.multiplier) }
+            rows.append((l.name, txt))
+        }
+        summary = rows
+        focusActive = snap.state.focus != nil
+        schedulePoll(every: tracker.isActive ? 2 : 4)
+        render()
+    }
+
+    /// The menu bar title, and the live rows at the top of the menu when it is open.
+    private func render() {
+        guard let button = item.button else { return }
+        let now = Date()
+        if showTimer, let r = tracker.current(at: now) {
+            let color: NSColor = !r.counting ? .secondaryLabelColor : r.isLow ? .systemOrange : .labelColor
+            let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize - 1, weight: .medium)
+            button.attributedTitle = NSAttributedString(string: " " + r.compactText, attributes: [.font: font, .foregroundColor: color, .baselineOffset: 0.5])
+            button.toolTip = "\(r.name): \(ShomerFormat.stopwatch(r.usedSec)) of \(ShomerFormat.limitShort(r.allowedSec)) today"
+        } else if !button.title.isEmpty {
+            button.attributedTitle = NSAttributedString(string: "")
+            button.toolTip = "Shomer"
+        }
+        updateLiveItems(now)
+    }
+
+    private func liveLines(_ now: Date) -> [NSAttributedString] {
+        var out: [NSAttributedString] = []
+        let bold = NSFont.menuFont(ofSize: 0).withWeight(.semibold)
+        let mono = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        let small = NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        let gray: [NSAttributedString.Key: Any] = [.font: small, .foregroundColor: NSColor.secondaryLabelColor]
+        if let r = tracker.current(at: now) {
+            let title = (r.counting ? "● " : "❙❙ ") + r.name + (r.group != r.name ? "  (\(r.group))" : "")
+            out.append(NSAttributedString(string: title, attributes: [.font: bold, .foregroundColor: r.isLow ? NSColor.systemOrange : NSColor.labelColor]))
+            out.append(NSAttributedString(string: "\(ShomerFormat.stopwatch(r.usedSec)) of \(ShomerFormat.limitShort(r.allowedSec))  ·  \(ShomerFormat.stopwatch(r.leftSec)) left", attributes: [.font: mono]))
+            var meta = ["This sitting " + (r.sittingSec < 60 ? "<1m" : ShomerFormat.hm(r.sittingSec / 60))]
+            if r.multiplier > 1.05 { meta.append(String(format: "pace %.1f×", r.multiplier)) }
+            if !r.counting { meta.append("paused") }
+            out.append(NSAttributedString(string: meta.joined(separator: "  ·  "), attributes: gray))
+        }
+        let ent = tracker.entertainment(at: now)
+        if ent >= 1 {
+            out.append(NSAttributedString(string: "Entertainment today  \(ShomerFormat.stopwatch(ent))", attributes: tracker.isActive ? gray : [.font: mono]))
+        }
+        return out
+    }
+
+    private func updateLiveItems(_ now: Date) {
+        guard !liveItems.isEmpty else { return }
+        let lines = liveLines(now)
+        for (i, it) in liveItems.enumerated() where i < lines.count { it.attributedTitle = lines[i] }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        liveItems = liveLines(Date()).map { line in
+            // enabled (so macOS does not grey it out); clicking it opens Shomer
+            let it = NSMenuItem(title: "", action: #selector(openApp), keyEquivalent: "")
+            it.target = self
+            it.attributedTitle = line
+            return it
+        }
+        if !liveItems.isEmpty {
+            liveItems.forEach(menu.addItem)
+            menu.addItem(.separator())
+        }
+
         let openItem = NSMenuItem(title: "Open Shomer", action: #selector(openApp), keyEquivalent: "o")
         openItem.target = self
         menu.addItem(openItem)
@@ -263,16 +339,23 @@ final class ShomerMenuBar: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
+        let timerItem = NSMenuItem(title: "Live timer in the menu bar", action: #selector(toggleTimer), keyEquivalent: "")
+        timerItem.target = self
+        timerItem.state = showTimer ? .on : .off
+        menu.addItem(timerItem)
         let closeItem = NSMenuItem(title: "Close Window", action: #selector(closeWindow), keyEquivalent: "w")
         closeItem.target = self
         menu.addItem(closeItem)
         poll()
     }
 
+    func menuDidClose(_ menu: NSMenu) { liveItems = [] }
+
     @objc func openApp() { openHandler() }
     @objc func focus25() { sendQuickCommand(["type": "focus.start", "minutes": 25]) }
     @objc func focus60() { sendQuickCommand(["type": "focus.start", "minutes": 60]) }
     @objc func endFocus() { sendQuickCommand(["type": "focus.end"]) }
+    @objc func toggleTimer() { showTimer.toggle() }
     @objc func closeWindow() { NSApp.windows.forEach { $0.close() } }
 
     private func sendQuickCommand(_ cmd: [String: Any]) {
@@ -283,9 +366,18 @@ final class ShomerMenuBar: NSObject, NSMenuDelegate {
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = body
-        URLSession.shared.dataTask(with: req) { [weak self] _, _, _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.poll() }
+        URLSession.shared.dataTask(with: req) { _, _, _ in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                self.poll()
+            }
         }.resume()
+    }
+}
+
+private extension NSFont {
+    func withWeight(_ w: NSFont.Weight) -> NSFont {
+        NSFont.systemFont(ofSize: pointSize, weight: w)
     }
 }
 
@@ -314,10 +406,11 @@ final class ShomerMacAppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in ShomerNotifier.shared.requestAuthorization() }
         if background {
             NSApp.setActivationPolicy(.accessory)
-            menuBar = ShomerMenuBar()
-            menuBar?.openHandler = { [weak self] in
+            let bar = ShomerMenuBar()
+            bar.openHandler = { [weak self] in
                 Task { @MainActor in self?.showWindow() }
             }
+            menuBar = bar
             if env["SHOMER_HELPER"] != "off" {
                 helper.start()
             }

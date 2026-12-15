@@ -112,6 +112,7 @@ public struct ShomerSnapshot: Codable, Equatable, Sendable {
     public let results: [CommandResult]?
     public let iconSigs: [String: String]?
     public let icons: [String: String]?
+    public var entertainment: EntertainmentToday? = nil
 
     public func isManagedOff(_ key: String) -> Bool {
         managed?.off.contains(key) ?? false
@@ -157,6 +158,13 @@ public struct LimitConfig: Codable, Equatable, Identifiable, Sendable {
     public let days: [Int]
     public let sublimits: [String: Int]?
     public let pacing: PacingConfig?
+    /// "app" for a limit on a Mac app (Stremio); nil for websites.
+    public var kind: String? = nil
+    /// An app limit on trial: changing it never asks for the password.
+    public var trial: Bool? = nil
+
+    public var isApp: Bool { kind == "app" }
+    public var isTrial: Bool { trial == true }
 }
 
 public struct BlockedRule: Codable, Equatable, Identifiable, Sendable {
@@ -263,6 +271,8 @@ public struct LimitStatus: Codable, Equatable, Identifiable, Sendable {
     public let status: String
     public let sublimits: [SublimitStatus]?
     public let pacing: PacingRuntime?
+    public var kind: String? = nil
+    public var trial: Bool? = nil
 }
 
 public struct ActiveBlock: Codable, Equatable, Sendable {
@@ -300,6 +310,32 @@ public struct LiveSample: Codable, Equatable, Sendable {
     public let host: String?
     public let app: String?
     public let limitIds: [String]
+    public let counting: Bool
+    /// The limit in front of you right now (a site or a Mac app), for the live timer.
+    public var session: LiveSession? = nil
+}
+
+/// What the live timer shows: time used today of the limit that will cut you off (the tighter of a group and its
+/// sub-limit), and whether it is counting right now.
+public struct LiveSession: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let group: String
+    public let kind: String
+    public let site: String?
+    public let sub: String?
+    public let usedSec: Double
+    public let allowedSec: Double
+    public let leftSec: Double
+    public let status: String
+    public let counting: Bool
+    public let sittingStart: Double?
+    public let multiplier: Double?
+}
+
+/// Time today on everything that has a limit (TikTok, Instagram, YouTube, Stremio...), without pacing surcharges.
+public struct EntertainmentToday: Codable, Equatable, Sendable {
+    public let usedSec: Double
     public let counting: Bool
 }
 
@@ -419,6 +455,13 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     public var animStyle: LockAnimStyle
     public var soundStyle: LockSoundPreset
     public var phoneName: String
+    /// Optional so older preference files still read; nil means on.
+    public var liveTimer: Bool?
+
+    public var liveTimerEnabled: Bool {
+        get { liveTimer ?? true }
+        set { liveTimer = newValue }
+    }
 
     public init(animStyle: LockAnimStyle = .lift, soundStyle: LockSoundPreset = .brass, phoneName: String = "iPhone") {
         self.animStyle = animStyle

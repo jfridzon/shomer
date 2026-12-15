@@ -15,6 +15,18 @@ const SAMPLE_FRESH_MS = 15000;
 const IDLE_LIMIT_S = 120;
 const LOCKOUT = { tries: 5, windowMs: 10 * 6e4, forMs: 10 * 6e4 };
 
+/** The limit the live timer shows for the site in front: the tighter of its limit and its sub-limit. */
+function liveSession(st, s, counting) {
+  if (!s || !s.host) return null;
+  const lim = st.limits.find(l => l.applies && l.sites.some(d => matches(s.host, d)));
+  if (!lim || ['off', 'quiet', 'focus', 'cooldown'].includes(lim.status)) return null;
+  const site = lim.sites.find(d => matches(s.host, d));
+  const sl = (lim.sublimits || []).find(x => x.domain === site);
+  const t = sl && sl.leftSec < lim.leftSec ? sl : lim;
+  return { id: lim.id, name: t === sl ? sl.domain : lim.name, group: lim.name, kind: 'site', site, sub: t === sl ? sl.domain : null,
+    usedSec: t.usedSec, allowedSec: t.allowedSec, leftSec: t.leftSec, status: t.status, counting, sittingStart: null, multiplier: lim.pacing?.enabled ? lim.pacing.multiplier : 1 };
+}
+
 export class Engine {
   // store: {read(name, fallback), write(name, value)} for 'config', 'usage' and 'events'. Files on the
   // computer, memory in the web demo. enforcer: {apply(rules)}, or nothing in the demo.
@@ -77,20 +89,10 @@ export class Engine {
       if (!last || now - last.t > 60000) this.event('blocked', why.domain, { host: why.domain, reason: why.reason });
     }
     const notes = this.notes; this.notes = [];
-    const sb = this.store.read('sandbox', null);
-    let killApp = null;
-    if (sb && Array.isArray(sb.apps) && this.sample.app) {
-      const appCfg = sb.apps.find(a => a.name.toLowerCase() === this.sample.app.toLowerCase() || (s.bundle && a.bundle === s.bundle));
-      if (appCfg && appCfg.minutes > 0) {
-        const day = this.usage.days[st.dayKey]?.bySite || {};
-        const usedSec = day[`app:${appCfg.name.toLowerCase()}`] || 0;
-        if (st.focus || usedSec >= appCfg.minutes * 60) killApp = appCfg.name;
-      }
-    }
     if (!why && host && this.config.blockShorts !== false && isShortsURL(s.url || '')) {
-      return { block: null, redirect: 'https://www.youtube.com/', killApp, notes };
+      return { block: null, redirect: 'https://www.youtube.com/', notes };
     }
-    return { block: why, killApp, notes };
+    return { block: why, notes };
   }
 
   /** Read-only check for /blocked to know whether the active block has lifted (without logging visits). */
@@ -110,14 +112,6 @@ export class Engine {
     let st = computeState(c, this.usage, now, this.runtime());
 
     const s = this.sample;
-    const sb = this.store.read('sandbox', null);
-    if (c.setupDone && dt > 0 && s && s.app && now - s.at < SAMPLE_FRESH_MS && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia) && sb && Array.isArray(sb.apps)) {
-      const appCfg = sb.apps.find(a => a.name.toLowerCase() === s.app.toLowerCase());
-      if (appCfg && appCfg.minutes > 0) {
-        addUsage(this.usage, { now, resetHour: c.resetHour, site: `app:${appCfg.name.toLowerCase()}`, limitIds: [], seconds: dt, countHour: false });
-        this.usageDirty = true;
-      }
-    }
     const active = c.setupDone && dt > 0 && s && s.host && now - s.at < SAMPLE_FRESH_MS && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia) && !blockFor(st, s.host);
     const activeIds = active ? new Set(limitsFor(c, s.host)) : new Set();
 
@@ -273,7 +267,10 @@ export class Engine {
     const now = this.now(), c = this.config, reset = c.resetHour;
     const st = computeState(c, this.usage, now, this.runtime());
     const s = this.sample;
-    const live = s && now - s.at < SAMPLE_FRESH_MS ? { host: s.host, app: s.app, limitIds: limitsFor(c, s.host), counting: !!s.host && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia) } : null;
+    const counting = !!s && !!s.host && (s.idle < IDLE_LIMIT_S || s.media || this.extMedia);
+    const live = s && now - s.at < SAMPLE_FRESH_MS ? { host: s.host, app: s.app, limitIds: limitsFor(c, s.host), counting, session: liveSession(st, s, counting) } : null;
+    const today = this.usage.days[st.day]?.sites || {};
+    const limitedSites = new Set(c.limits.flatMap(l => l.sites));
     return {
       version: VERSION, now, platform: this.platform,
       config: publicConfig(c),
@@ -284,6 +281,7 @@ export class Engine {
       heat: heat(this.usage, now, reset), top: topSites(this.usage, now, reset, 7),
       events: this.events.slice(0, events), pending: c.pending.map(({ secrets, cmd, ...p }) => ({ ...p, type: cmd.type })),
       live, agent: { connected: !!s && now - s.at < 30000 },
+      entertainment: { usedSec: Math.round(Object.entries(today).filter(([d]) => limitedSites.has(d)).reduce((a, [, v]) => a + v, 0)), counting: !!live?.session?.counting },
       uninstallAllowed: this.uninstallAllowed(),
     };
   }
